@@ -96,13 +96,8 @@ async function fetchStockCounts() {
 
 export async function fetchProducts() {
   if (!isSupabaseConfigured()) return [];
-  try {
-    const [rows, stockInfoMap] = await Promise.all([supabaseFetch('/products?select=*'), fetchStockCounts()]);
-    return Array.isArray(rows) ? rows.map((r) => normalizeProduct(r, stockInfoMap)) : [];
-  } catch (err) {
-    console.warn('[fetchProducts Error]', err.message);
-    return [];
-  }
+  const [rows, stockInfoMap] = await Promise.all([supabaseFetch('/products?select=*'), fetchStockCounts()]);
+  return Array.isArray(rows) ? rows.map((r) => normalizeProduct(r, stockInfoMap)) : [];
 }
 
 export async function createOrder(payload) {
@@ -135,6 +130,7 @@ export async function createOrder(payload) {
         duration,
         accountType,
         contact: payload.contact.trim(),
+        network: payload.network || '',
         voucherCode: payload.voucherCode || '',
         trafficSource: getTrafficSource(),
       }),
@@ -217,7 +213,7 @@ export async function lookupOrders(query = '') {
   if (!session?.userId || !session?.accessToken) return [];
   try {
     const rows = await supabaseFetch(
-      `/orders?user_id=eq.${encodeURIComponent(session.userId)}&status=in.(paid,pending_manual)&order=created_at.desc&limit=30`,
+      `/orders?user_id=eq.${encodeURIComponent(session.userId)}&status=in.(paid,pending_manual,cancelled)&order=created_at.desc&limit=30`,
       { headers: { Authorization: `Bearer ${session.accessToken}` } }
     );
     return Array.isArray(rows) ? rows.map(normalizeOrder) : [];

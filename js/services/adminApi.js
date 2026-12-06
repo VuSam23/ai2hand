@@ -158,16 +158,16 @@ export async function updateAuthPassword(newPassword, accessTokenOverride = '') 
 
 const SESSION_EXPIRED_MSG = 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.';
 
-async function sendAdminRequest(token, action, payload) {
-  const res = await fetchWithTimeout(`${getSupabaseOrigin()}/functions/v1/admin-api`, {
+async function sendAdminRequest(token, fnName, rawBody, timeoutMs = 8000) {
+  const res = await fetchWithTimeout(`${getSupabaseOrigin()}/functions/v1/${fnName}`, {
     method: 'POST',
     headers: {
       apikey: SUPABASE_CONFIG.publishableKey.trim(),
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ action, payload }),
-  });
+    body: JSON.stringify(rawBody),
+  }, timeoutMs);
   return { res, body: await res.json().catch(() => ({})) };
 }
 
@@ -180,17 +180,17 @@ async function refreshOrExpire() {
   }
 }
 
-export async function callAdminFunction(action, payload = {}) {
+export async function callAdminEndpoint(fnName, rawBody = {}, timeoutMs = 8000) {
   let session = getAdminSession();
   if (!isAdminLoggedIn() || !session?.accessToken) {
     throw new Error('Chỉ tài khoản Admin mới có quyền thực hiện thao tác này.');
   }
   if (isTokenExpiringSoon(session)) session = await refreshOrExpire();
 
-  let { res, body } = await sendAdminRequest(session.accessToken, action, payload);
+  let { res, body } = await sendAdminRequest(session.accessToken, fnName, rawBody, timeoutMs);
   if (res.status === 401) {
     session = await refreshOrExpire();
-    ({ res, body } = await sendAdminRequest(session.accessToken, action, payload));
+    ({ res, body } = await sendAdminRequest(session.accessToken, fnName, rawBody, timeoutMs));
     if (res.status === 401) {
       adminLogout();
       throw new Error(SESSION_EXPIRED_MSG);
@@ -201,6 +201,10 @@ export async function callAdminFunction(action, payload = {}) {
   }
   if (!res.ok || body.ok === false) throw new Error(body.error || `Admin API Error (${res.status})`);
   return body;
+}
+
+export async function callAdminFunction(action, payload = {}) {
+  return callAdminEndpoint('admin-api', { action, payload });
 }
 
 export async function adminAddProduct(payload) {

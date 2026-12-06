@@ -1,0 +1,198 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
+import { getProviderAdapter } from "../_shared/providers/registry.ts";
+import {
+  adjustWalletBalance,
+  formatVnd,
+  sanitizeTelegramText,
+  sendTelegramAlert,
+  verifySupabaseUser,
+} from "../_shared/wallet.ts";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
+const TELEGRAM_CHAT_ID = Deno.env.get("TELEGRAM_CHAT_ID") ?? "";
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateOrderCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let suffix = "";
+  for (let i = 0; i < bytes.length; i += 1) suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return `OTP${suffix}`;
+}
+
+function resolveOtpUnitPrice(product: Record<string, unknown>): number {
+  const vpRaw = product.variant_prices && typeof product.variant_prices === "object"
+    ? (product.variant_prices as Record<string, unknown>)
+    : {};
+  const validPrices = Object.values(vpRaw).map((v) => Math.round(Number(v) || 0)).filter((p) => p >= 1000);
+  return validPrices.length > 0 ? Math.min(...validPrices) : Math.round(Number(product.price) || 0);
+}
+
+serve(async (req) => {
+  const jsonRes = (body: unknown, status = 200) => jsonCorsResponse(req, body, status);
+  if (req.method === "OPTIONS") return new Response("ok", { headers: buildCorsHeaders(req) });
+  if (req.method !== "POST") return jsonRes({ ok: false, error: "Method not allowed" }, 405);
+
+  const user = await verifySupabaseUser(SUPABASE_URL, SERVICE_KEY, req.headers.get("authorization") || "");
+  if (!user) return jsonRes({ ok: false, error: "Vui lòng đăng nhập để thuê số OTP." }, 401);
+
+  const svcHeaders = {
+    "Content-Type": "application/json",
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${SERVICE_KEY}`,
+  };
+
+  try {
+    const body = await req.json().catch(() => ({}));
+    const productId = String(body.productId || "").trim();
+    const network = String(body.network || "").trim().slice(0, 32);
+    const prefix = String(body.prefix || "").trim().slice(0, 16);
+    if (!productId) return jsonRes({ ok: false, error: "Thiếu productId dịch vụ OTP." }, 400);
+
+    const prodRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(productId)}&select=*&limit=1`,
+      { headers: svcHeaders }
+    );
+    const prodRows = prodRes.ok ? await prodRes.json().catch(() => []) : [];
+    const product = Array.isArray(prodRows) ? (prodRows[0] as Record<string, unknown> | undefined) : undefined;
+    if (!product || product.is_active === false) {
+      return jsonRes({ ok: false, error: "Dịch vụ OTP không tồn tại hoặc đang tạm ẩn." }, 404);
+    }
+
+    const baseCfg = (product.provider_config && typeof product.provider_config === "object"
+      ? product.provider_config
+      : {}) as Record<string, unknown>;
+    if (product.fulfillment_type !== "external_api" || String(baseCfg.category || "").trim() !== "otp") {
+      return jsonRes({ ok: false, error: "Sản phẩm này không thuộc loại thuê số OTP." }, 400);
+    }
+
+    const unitPrice = resolveOtpUnitPrice(product);
+    if (unitPrice < 1000) return jsonRes({ ok: false, error: "Dịch vụ chưa cấu hình giá bán hợp lệ." }, 400);
+
+    const cfg = {
+      ...baseCfg,
+      ...(network ? { network } : {}),
+      ...(prefix ? { prefix } : {}),
+    };
+    const adapter = getProviderAdapter(String(product.provider_code || baseCfg.provider || "hupsms"));
+
+    const avail = await adapter.checkAvailability(cfg, 1);
+    if (!avail.available) {
+      return jsonRes({ ok: false, error: avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau." }, 400);
+    }
+    const cost = Math.max(0, Math.round(Number(avail.currentCost ?? baseCfg.cost_price ?? 0)));
+    if (cost > 0 && unitPrice < cost) {
+      return jsonRes({ ok: false, error: "Giá bán hiện thấp hơn giá vốn dịch vụ đối tác." }, 400);
+    }
+
+    const orderCode = generateOrderCode();
+    const deduct = await adjustWalletBalance(SUPABASE_URL, svcHeaders, {
+      userId: user.id,
+      delta: -unitPrice,
+      type: "purchase",
+      ref: orderCode,
+      note: `Thuê OTP: ${String(product.name || productId)}`,
+    });
+    if (!deduct.ok) {
+      return jsonRes({ ok: false, error: deduct.error || "Số dư ví không đủ. Vui lòng nạp thêm tiền." }, 400);
+    }
+
+    const buyRes = await adapter.createOrder(cfg, { quantity: 1, network, prefix });
+    if (buyRes.success) {
+      const orderBody = {
+        order_code: orderCode,
+        user_id: user.id,
+        product_id: product.id,
+        product_name: String(product.name || "Thuê SIM OTP"),
+        quantity: 1,
+        duration: "OTP",
+        account_type: network || "Ngẫu nhiên",
+        contact: user.email,
+        amount: unitPrice,
+        traffic_source: "Wallet",
+        is_manual: false,
+        order_type: "product",
+        status: "paid",
+        provider_order_id: buyRes.providerOrderId ?? null,
+        delivered_credential: buyRes.credential ?? "",
+        raw_provider_response: buyRes.rawResponse ?? null,
+      };
+      const insRes = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
+        method: "POST",
+        headers: { ...svcHeaders, Prefer: "return=representation" },
+        body: JSON.stringify(orderBody),
+      });
+      if (!insRes.ok) {
+        return jsonRes({ ok: false, error: await insRes.text() }, 500);
+      }
+      const created = await insRes.json();
+      return jsonRes({
+        ok: true,
+        data: Array.isArray(created) && created[0] ? created[0] : orderBody,
+        balance: deduct.balance,
+      });
+    }
+
+    if (!buyRes.ambiguousError) {
+      const refund = await adjustWalletBalance(SUPABASE_URL, svcHeaders, {
+        userId: user.id,
+        delta: unitPrice,
+        type: "refund",
+        ref: orderCode,
+        note: `Hoàn tiền thuê OTP lỗi (#${orderCode})`,
+      });
+      return jsonRes(
+        {
+          ok: false,
+          refunded: refund.ok,
+          balance: refund.ok ? refund.balance : deduct.balance,
+          error: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
+        },
+        400
+      );
+    }
+
+    await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
+      method: "POST",
+      headers: svcHeaders,
+      body: JSON.stringify({
+        order_code: orderCode,
+        user_id: user.id,
+        product_id: product.id,
+        product_name: String(product.name || "Thuê SIM OTP"),
+        quantity: 1,
+        duration: "OTP",
+        account_type: network || "Ngẫu nhiên",
+        contact: user.email,
+        amount: unitPrice,
+        traffic_source: "Wallet",
+        is_manual: true,
+        order_type: "product",
+        status: "pending_manual",
+        delivered_credential: "Đang đối soát lỗi từ nhà cung cấp",
+        raw_provider_response: buyRes.rawResponse ?? { error: buyRes.error },
+      }),
+    });
+    await sendTelegramAlert(
+      TELEGRAM_BOT_TOKEN,
+      TELEGRAM_CHAT_ID,
+      `[KHẨN CẤP - LỖI THUÊ OTP VÍ 500/INTERNAL]\nMã đơn: #${orderCode}\nUser: ${sanitizeTelegramText(user.email, 120)}\nSố tiền đã trừ ví: ${formatVnd(unitPrice)}\nLỗi: ${sanitizeTelegramText(buyRes.error, 220)}`
+    );
+    return jsonRes(
+      {
+        ok: false,
+        ambiguousError: true,
+        orderCode,
+        balance: deduct.balance,
+        error: "Máy chủ đối tác phản hồi không rõ ràng. Đơn đã được chuyển Admin kiểm tra và hoàn tiền nếu cần.",
+      },
+      502
+    );
+  } catch (err) {
+    return jsonRes({ ok: false, error: String(err) }, 400);
+  }
+});
+

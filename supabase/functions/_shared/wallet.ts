@@ -1,0 +1,99 @@
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function generateRandomCode(prefix = "ACC"): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let suffix = "";
+  for (let i = 0; i < bytes.length; i += 1) suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return `${prefix}${suffix}`;
+}
+
+export function formatVnd(amount: number): string {
+  return `${Math.round(Number(amount) || 0).toLocaleString("vi-VN")}đ`;
+}
+
+export function sanitizeTelegramText(raw: unknown, maxLen = 180): string {
+  return (
+    String(raw ?? "")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/[<>&*_`\[\]]/g, "")
+      .trim()
+      .slice(0, maxLen) || "Không rõ"
+  );
+}
+
+export async function sendTelegramAlert(botToken: string, chatId: string, text: string): Promise<void> {
+  if (!botToken || !chatId) return;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text }),
+    });
+    if (!tgRes.ok) {
+      const errBody = await tgRes.text().catch(() => "");
+      console.warn("[Telegram API Error]", tgRes.status, errBody.slice(0, 300));
+    }
+  } catch (err) {
+    const safeErr = botToken ? String(err).replaceAll(botToken, "[REDACTED]") : String(err);
+    console.warn("[Telegram Alert Error]", safeErr);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function verifySupabaseUser(
+  supabaseUrl: string,
+  serviceKey: string,
+  authHeader: string
+): Promise<{ id: string; email: string } | null> {
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: serviceKey, Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const user = await res.json();
+  return user?.id && user?.email ? { id: String(user.id), email: String(user.email) } : null;
+}
+
+export async function adjustWalletBalance(
+  supabaseUrl: string,
+  svcHeaders: Record<string, string>,
+  params: {
+    userId: string;
+    delta: number;
+    type: "topup" | "purchase" | "refund";
+    ref: string;
+    note?: string;
+  }
+): Promise<{ ok: boolean; balance?: number; duplicate?: boolean; error?: string }> {
+  const res = await fetch(`${supabaseUrl}/rest/v1/rpc/adjust_wallet_balance`, {
+    method: "POST",
+    headers: svcHeaders,
+    body: JSON.stringify({
+      p_user_id: params.userId,
+      p_delta: Math.round(Number(params.delta) || 0),
+      p_type: params.type,
+      p_ref: params.ref,
+      p_note: params.note ?? null,
+    }),
+  });
+  if (res.ok) {
+    const balance = Number(await res.json().catch(() => 0));
+    return { ok: true, balance };
+  }
+  const rawErr = await res.text().catch(() => "");
+  let parsedMsg = rawErr;
+  try {
+    const j = JSON.parse(rawErr);
+    if (j?.message) parsedMsg = String(j.message);
+  } catch {
+    // raw text
+  }
+  const duplicate = rawErr.includes("23505") || rawErr.includes("idx_wallet_tx_unique_ref");
+  return { ok: false, duplicate, error: parsedMsg || `Wallet RPC Error (${res.status})` };
+}

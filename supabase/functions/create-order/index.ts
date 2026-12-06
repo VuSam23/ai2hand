@@ -1,6 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createPayosPaymentLink } from "../_shared/payos.ts";
+import { getProviderAdapter } from "../_shared/providers/registry.ts";
 import { buildCorsHeaders, isOriginAllowed, jsonCorsResponse } from "../_shared/cors.ts";
+import { verifySupabaseUser, generateRandomCode } from "../_shared/wallet.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -9,50 +11,68 @@ const PAYOS_API_KEY = Deno.env.get("PAYOS_API_KEY") ?? "";
 const PAYOS_CHECKSUM_KEY = Deno.env.get("PAYOS_CHECKSUM_KEY") ?? "";
 const PAYOS_RETURN_URL = Deno.env.get("PAYOS_RETURN_URL") ?? "https://ai2hand.id.vn";
 const PAYOS_CANCEL_URL = Deno.env.get("PAYOS_CANCEL_URL") ?? "https://ai2hand.id.vn";
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function generateOrderCode(): string {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  let suffix = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    suffix += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  }
-  return `ACC${suffix}`;
-}
-
-function generatePayosOrderCode(): number {
-  const rand = Math.floor(100 + Math.random() * 900);
-  return Number(`${Date.now()}${rand}`);
-}
-
-async function verifyUser(authHeader: string) {
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token) return null;
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return null;
-  const user = await res.json();
-  return user?.id && user?.email ? { id: String(user.id), email: String(user.email) } : null;
-}
+const generateOrderCode = () => generateRandomCode("ACC");
+const generatePayosOrderCode = () => Number(`${Date.now()}${Math.floor(100 + Math.random() * 900)}`);
 
 function normalizeDurationLabel(raw = "1 Tháng"): string {
   const cleaned = String(raw || "1 Tháng").replace(/\|/g, "-").trim().replace(/\s+/g, " ");
   if (!cleaned) return "1 Tháng";
-  return cleaned
-    .split(" ")
-    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : ""))
-    .join(" ");
+  return cleaned.split(" ").map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : "")).join(" ");
 }
 
 function calcDiscount(promo: Record<string, unknown> | null, subTotal: number): number {
   if (!promo || subTotal <= 0) return 0;
   const val = Number(promo.discount_value) || 0;
-  if (promo.discount_type === "percent") {
-    return Math.round((subTotal * Math.min(100, Math.max(0, val))) / 100);
-  }
+  if (promo.discount_type === "percent") return Math.round((subTotal * Math.min(100, Math.max(0, val))) / 100);
   return Math.min(subTotal, Math.max(0, Math.round(val)));
+}
+
+async function createPayosAndInsertOrder(
+  req: Request,
+  svcHeaders: Record<string, string>,
+  orderBody: Record<string, unknown>,
+  jsonRes: (body: unknown, status?: number) => Response
+) {
+  const orderCode = String(orderBody.order_code);
+  const payosOrderCode = Number(orderBody.payos_order_code);
+  const totalAmount = Number(orderBody.amount);
+  const rawOrigin = (req.headers.get("origin") || "").trim().replace(/\/+$/, "");
+  const allowedOrigin = isOriginAllowed(req);
+  const returnBase = (allowedOrigin ? rawOrigin : PAYOS_RETURN_URL).replace(/\/$/, "");
+  const cancelBase = (allowedOrigin ? rawOrigin : PAYOS_CANCEL_URL).replace(/\/$/, "");
+
+  const payosData = await createPayosPaymentLink({
+    clientId: PAYOS_CLIENT_ID,
+    apiKey: PAYOS_API_KEY,
+    checksumKey: PAYOS_CHECKSUM_KEY,
+    orderCode: payosOrderCode,
+    amount: totalAmount,
+    description: orderCode,
+    returnUrl: `${returnBase}/?payment=success&order=${orderCode}`,
+    cancelUrl: `${cancelBase}/?payment=cancel&order=${orderCode}`,
+  });
+
+  const insRes = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
+    method: "POST",
+    headers: { ...svcHeaders, Prefer: "return=representation" },
+    body: JSON.stringify(orderBody),
+  });
+  if (!insRes.ok) return jsonRes({ ok: false, error: await insRes.text() }, 400);
+  const created = await insRes.json();
+  const row = Array.isArray(created) && created[0] ? created[0] : orderBody;
+  return jsonRes({
+    ok: true,
+    data: {
+      ...row,
+      qrCode: String(payosData.qrCode || ""),
+      checkoutUrl: String(payosData.checkoutUrl || ""),
+      bin: String(payosData.bin || ""),
+      accountNumber: String(payosData.accountNumber || ""),
+      accountName: String(payosData.accountName || ""),
+      payosDescription: String(payosData.description || orderCode),
+    },
+  });
 }
 
 serve(async (req) => {
@@ -60,7 +80,7 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: buildCorsHeaders(req) });
   if (req.method !== "POST") return jsonRes({ ok: false, error: "Method not allowed" }, 405);
 
-  const user = await verifyUser(req.headers.get("authorization") || "");
+  const user = await verifySupabaseUser(SUPABASE_URL, SERVICE_KEY, req.headers.get("authorization") || "");
   if (!user) return jsonRes({ ok: false, error: "Vui lòng đăng nhập lại để tạo đơn hàng." }, 401);
   if (!PAYOS_CLIENT_ID || !PAYOS_API_KEY || !PAYOS_CHECKSUM_KEY) {
     return jsonRes({ ok: false, error: "Hệ thống chưa cấu hình cổng thanh toán payOS." }, 500);
@@ -74,17 +94,8 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
-    const productId = String(body.productId || "").trim();
-    const qty = Math.max(1, Math.min(50, Math.round(Number(body.quantity) || 1)));
-    const duration = normalizeDurationLabel(String(body.duration || "1 Tháng"));
-    const accountType = String(body.accountType || "TK cấp sẵn").trim();
-    const contact = String(body.contact || "").trim();
-    const voucherCode = String(body.voucherCode || "").trim().toUpperCase();
+    const orderType = body.orderType === "wallet_topup" ? "wallet_topup" : "product";
     const trafficSource = String(body.trafficSource || "Direct").trim().slice(0, 64);
-
-    if (!productId || !contact) {
-      return jsonRes({ ok: false, error: "Thiếu thông tin gói sản phẩm hoặc liên hệ." }, 400);
-    }
 
     const sinceIso = new Date(Date.now() - 15 * 60 * 1000).toISOString();
     const pendingRes = await fetch(
@@ -100,6 +111,46 @@ serve(async (req) => {
         },
         429
       );
+    }
+
+    if (orderType === "wallet_topup") {
+      const topupAmount = Number(body.amount);
+      if (!Number.isInteger(topupAmount) || topupAmount < 10000 || topupAmount > 50000000) {
+        return jsonRes({ ok: false, error: "Số tiền nạp phải là số nguyên từ 10.000đ đến 50.000.000đ." }, 400);
+      }
+      return await createPayosAndInsertOrder(
+        req,
+        svcHeaders,
+        {
+          order_code: generateOrderCode(),
+          payos_order_code: generatePayosOrderCode(),
+          user_id: user.id,
+          product_id: null,
+          product_name: `Nạp tiền vào ví (${topupAmount.toLocaleString("vi-VN")}đ)`,
+          quantity: 1,
+          duration: "Ví nội bộ",
+          account_type: "Nạp ví",
+          contact: user.email,
+          amount: topupAmount,
+          traffic_source: trafficSource || "Direct",
+          is_manual: false,
+          order_type: "wallet_topup",
+          status: "pending",
+        },
+        jsonRes
+      );
+    }
+
+    const productId = String(body.productId || "").trim();
+    let qty = Math.max(1, Math.min(50, Math.round(Number(body.quantity) || 1)));
+    const duration = normalizeDurationLabel(String(body.duration || "1 Tháng"));
+    const accountType = String(body.accountType || "TK cấp sẵn").trim();
+    const contact = String(body.contact || "").trim();
+    const network = String(body.network || "").trim().slice(0, 32);
+    const voucherCode = String(body.voucherCode || "").trim().toUpperCase();
+
+    if (!productId || !contact) {
+      return jsonRes({ ok: false, error: "Thiếu thông tin gói sản phẩm hoặc liên hệ." }, 400);
     }
 
     const prodRes = await fetch(
@@ -126,45 +177,61 @@ serve(async (req) => {
       return jsonRes({ ok: false, error: "Biến thể sản phẩm chưa được cấu hình giá hợp lệ." }, 400);
     }
 
-    const manualRaw = product.manual_stocks && typeof product.manual_stocks === "object" ? product.manual_stocks : {};
-    const manualMap: Record<string, number> = {};
-    for (const [k, v] of Object.entries(manualRaw as Record<string, unknown>)) {
-      const [d = "1 Tháng", t = "TK cấp sẵn"] = k.split("|");
-      const q = Math.max(0, Math.round(Number(v) || 0));
-      const nk = `${normalizeDurationLabel(d)}|${t.trim()}`;
-      if (q > 0) manualMap[nk] = (manualMap[nk] || 0) + q;
+    const isExternalApi = product.fulfillment_type === "external_api";
+    const providerConfig =
+      product.provider_config && typeof product.provider_config === "object" ? product.provider_config : {};
+    if (isExternalApi && String(providerConfig.category || "").trim() === "otp") {
+      qty = 1;
     }
-    const manualStock = Math.max(0, Math.round(Number(manualMap[variantKey]) || 0));
-    let availStock = 0;
-    if (accountType === "TK cấp sẵn" || manualStock === 0) {
-      const keyRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/inventory_keys?product_id=eq.${encodeURIComponent(productId)}&is_sold=eq.false&select=duration,account_type`,
-        { headers: svcHeaders }
-      );
-      const keyRows = await keyRes.json();
-      availStock = Array.isArray(keyRows)
-        ? keyRows.filter(
-            (k) =>
-              (normalizeDurationLabel(k.duration || "1 Tháng") === duration && (k.account_type || "TK cấp sẵn") === accountType) ||
-              k.duration == null ||
-              k.account_type == null
-          ).length
-        : 0;
-    }
+    let isManual = false;
+    let externalUnitCost = 0;
 
-    const useAutoKeys = accountType === "TK cấp sẵn" && availStock > 0;
-    const isManual =
-      !useAutoKeys &&
-      (manualStock > 0 || accountType === "Dùng chung" || accountType === "Nâng cấp chính chủ");
+    if (isExternalApi) {
+      const providerCode = String(product.provider_code || providerConfig.provider || "hupsms");
+      const adapter = getProviderAdapter(providerCode);
+      const avail = await adapter.checkAvailability(providerConfig, qty);
+      if (!avail.available) {
+        return jsonRes({ ok: false, error: avail.reason || "Dịch vụ tạm hết hàng hoặc đang bảo trì." }, 400);
+      }
+      externalUnitCost = Math.max(0, Math.round(Number(avail.currentCost ?? providerConfig.cost_price ?? 0)));
+    } else {
+      const manualRaw = product.manual_stocks && typeof product.manual_stocks === "object" ? product.manual_stocks : {};
+      const manualMap: Record<string, number> = {};
+      for (const [k, v] of Object.entries(manualRaw as Record<string, unknown>)) {
+        const [d = "1 Tháng", t = "TK cấp sẵn"] = k.split("|");
+        const q = Math.max(0, Math.round(Number(v) || 0));
+        const nk = `${normalizeDurationLabel(d)}|${t.trim()}`;
+        if (q > 0) manualMap[nk] = (manualMap[nk] || 0) + q;
+      }
+      const manualStock = Math.max(0, Math.round(Number(manualMap[variantKey]) || 0));
+      let availStock = 0;
+      if (accountType === "TK cấp sẵn" || manualStock === 0) {
+        const keyRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/inventory_keys?product_id=eq.${encodeURIComponent(productId)}&is_sold=eq.false&select=duration,account_type`,
+          { headers: svcHeaders }
+        );
+        const keyRows = await keyRes.json();
+        availStock = Array.isArray(keyRows)
+          ? keyRows.filter(
+              (k) =>
+                (normalizeDurationLabel(k.duration || "1 Tháng") === duration && (k.account_type || "TK cấp sẵn") === accountType) ||
+                k.duration == null ||
+                k.account_type == null
+            ).length
+          : 0;
+      }
 
-    if (useAutoKeys && availStock < qty) {
-      return jsonRes({ ok: false, error: `Số lượng vượt quá tồn kho (${availStock}).` }, 400);
-    }
-    if (!useAutoKeys && manualStock > 0 && manualStock < qty) {
-      return jsonRes({ ok: false, error: `Số lượng vượt quá suất mở bán (${manualStock}).` }, 400);
-    }
-    if (!useAutoKeys && manualStock === 0 && availStock < qty) {
-      return jsonRes({ ok: false, error: `Số lượng vượt quá tồn kho (${availStock}).` }, 400);
+      const useAutoKeys = accountType === "TK cấp sẵn" && availStock > 0;
+      isManual = !useAutoKeys && (manualStock > 0 || accountType === "Dùng chung" || accountType === "Nâng cấp chính chủ");
+      if (useAutoKeys && availStock < qty) {
+        return jsonRes({ ok: false, error: `Số lượng vượt quá tồn kho (${availStock}).` }, 400);
+      }
+      if (!useAutoKeys && manualStock > 0 && manualStock < qty) {
+        return jsonRes({ ok: false, error: `Số lượng vượt quá suất mở bán (${manualStock}).` }, 400);
+      }
+      if (!useAutoKeys && manualStock === 0 && availStock < qty) {
+        return jsonRes({ ok: false, error: `Số lượng vượt quá tồn kho (${availStock}).` }, 400);
+      }
     }
 
     let promo: Record<string, unknown> | null = null;
@@ -186,63 +253,31 @@ serve(async (req) => {
 
     const subTotal = unitPrice * qty;
     const totalAmount = Math.max(1000, subTotal - calcDiscount(promo, subTotal));
-    const orderCode = generateOrderCode();
-    const payosOrderCode = generatePayosOrderCode();
-
-    const rawOrigin = (req.headers.get("origin") || "").trim().replace(/\/+$/, "");
-    const allowedOrigin = isOriginAllowed(req);
-    const returnBase = (allowedOrigin ? rawOrigin : PAYOS_RETURN_URL).replace(/\/$/, "");
-    const cancelBase = (allowedOrigin ? rawOrigin : PAYOS_CANCEL_URL).replace(/\/$/, "");
-
-    const payosData = await createPayosPaymentLink({
-      clientId: PAYOS_CLIENT_ID,
-      apiKey: PAYOS_API_KEY,
-      checksumKey: PAYOS_CHECKSUM_KEY,
-      orderCode: payosOrderCode,
-      amount: totalAmount,
-      description: orderCode,
-      returnUrl: `${returnBase}/?payment=success&order=${orderCode}`,
-      cancelUrl: `${cancelBase}/?payment=cancel&order=${orderCode}`,
-    });
-
-    const orderBody = {
-      order_code: orderCode,
-      payos_order_code: payosOrderCode,
-      user_id: user.id,
-      product_id: product.id,
-      product_name: qty > 1 ? `${product.name} (x${qty})` : product.name,
-      quantity: qty,
-      duration,
-      account_type: accountType,
-      contact,
-      amount: totalAmount,
-      traffic_source: trafficSource || "Direct",
-      is_manual: isManual,
-      status: "pending",
-    };
-
-    const insRes = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
-      method: "POST",
-      headers: { ...svcHeaders, Prefer: "return=representation" },
-      body: JSON.stringify(orderBody),
-    });
-    if (!insRes.ok) {
-      return jsonRes({ ok: false, error: await insRes.text() }, 400);
+    if (isExternalApi && externalUnitCost > 0 && totalAmount < externalUnitCost * qty) {
+      return jsonRes({ ok: false, error: "Giá bán đơn hàng đang thấp hơn giá vốn dịch vụ đối tác." }, 400);
     }
-    const created = await insRes.json();
-    const row = Array.isArray(created) && created[0] ? created[0] : orderBody;
-    return jsonRes({
-      ok: true,
-      data: {
-        ...row,
-        qrCode: String(payosData.qrCode || ""),
-        checkoutUrl: String(payosData.checkoutUrl || ""),
-        bin: String(payosData.bin || ""),
-        accountNumber: String(payosData.accountNumber || ""),
-        accountName: String(payosData.accountName || ""),
-        payosDescription: String(payosData.description || orderCode),
+    return await createPayosAndInsertOrder(
+      req,
+      svcHeaders,
+      {
+        order_code: generateOrderCode(),
+        payos_order_code: generatePayosOrderCode(),
+        user_id: user.id,
+        product_id: product.id,
+        product_name: qty > 1 ? `${product.name} (x${qty})` : product.name,
+        quantity: qty,
+        duration,
+        account_type: accountType,
+        contact,
+        amount: totalAmount,
+        traffic_source: trafficSource || "Direct",
+        is_manual: isManual,
+        order_type: "product",
+        raw_provider_response: isExternalApi && network ? { requested_network: network } : null,
+        status: "pending",
       },
-    });
+      jsonRes
+    );
   } catch (err) {
     return jsonRes({ ok: false, error: String(err) }, 400);
   }

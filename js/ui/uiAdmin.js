@@ -9,7 +9,8 @@ import { adminAddProduct, adminUpdateVariantPrice, adminImportCredentials, admin
 import { showToast, copyText } from './uiCommon.js';
 import { openConfirmDialog } from './uiDialog.js';
 import { renderAdminOrders, renderAdminPromos, renderAdminView, syncImportPriceInput, switchAdminTab } from './uiAdminRender.js';
-import { handleEditManualStock, handleAddManualVariant, handleCompleteManualOrder, handleEditWarranty, handleEditProduct, refreshAdminKeys, handleDeleteKey, handlePriceDialog, handleProductAction } from './uiAdminManual.js';
+import { bindAdminProviderEvents } from './uiAdminProviders.js';
+import { handleEditManualStock, handleAddManualVariant, handleDeleteVariant, handleCompleteManualOrder, handleEditWarranty, handleEditProduct, refreshAdminKeys, handleDeleteKey, handlePriceDialog, handleProductAction } from './uiAdminManual.js';
 
 export { renderAdminOrders, renderAdminPromos, renderAdminView, switchAdminTab };
 
@@ -153,6 +154,7 @@ export function bindAdminEvents({ state, refreshCatalogUi, refreshAccountData })
       'edit-variant-price': () => handlePriceDialog(act, state, refreshCatalogUi, true),
       'edit-manual-stock': () => handleEditManualStock(act, state, refreshCatalogUi),
       'add-manual-variant': () => handleAddManualVariant(act, state, refreshCatalogUi),
+      'delete-variant': () => handleDeleteVariant(act, state, refreshCatalogUi),
       'edit-warranty': () => handleEditWarranty(act, state, refreshCatalogUi),
       'edit-product': () => handleEditProduct(act, state, refreshCatalogUi),
       'toggle-active': () => handleProductAction(act, state, refreshCatalogUi, false),
@@ -227,6 +229,8 @@ export function bindAdminEvents({ state, refreshCatalogUi, refreshAccountData })
       }
     }
   });
+
+  bindAdminProviderEvents({ state, refreshCatalogUi });
 
   document.getElementById('admin-reset-btn')?.addEventListener('click', async () => {
     try {

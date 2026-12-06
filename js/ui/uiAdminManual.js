@@ -7,6 +7,7 @@ import { normalizeDurationLabel } from '../services/supabaseMappers.js';
 import { adminUpdateStock, adminUpdatePrice, adminUpdateVariantPrice, adminDeleteProduct, adminListOrders } from '../services/adminApi.js';
 import {
   adminUpdateManualStock,
+  adminDeleteVariant,
   adminCompleteManualOrder,
   adminUpdateWarranty,
   adminUpdateProduct,
@@ -199,6 +200,30 @@ export async function handleProductAction(btn, state, refreshCatalogUi, isDelete
     showToast(isDelete ? `Đã xóa gói "${btn.dataset.name}".` : `Đã chuyển gói sang trạng thái: ${nextActive ? 'Đang bán' : 'Tạm ẩn'}.`, 'success');
   } catch (err) {
     showToast(err.message || 'Thao tác sản phẩm thất bại.', 'error');
+    btn.disabled = false;
+  }
+}
+
+export async function handleDeleteVariant(btn, state, refreshCatalogUi) {
+  const vKey = btn.dataset.variantKey || '';
+  const qty = Math.max(0, Number.parseInt(btn.dataset.qty, 10) || 0);
+  const label = vKey.replace('|', ' • ');
+  const ok = await openConfirmDialog({
+    title: 'Xóa biến thể',
+    message: `Xóa vĩnh viễn biến thể "${label}"${qty > 0 ? ` và ${qty} key chưa bán trong kho` : ''}?`,
+    confirmLabel: 'Xóa biến thể',
+    isDanger: true,
+  });
+  if (!ok) return;
+  btn.disabled = true;
+  try {
+    await adminDeleteVariant(btn.dataset.id, vKey);
+    state.products = await fetchProducts();
+    refreshCatalogUi();
+    if (qty > 0) await refreshAdminKeys(state);
+    showToast(`Đã xóa biến thể "${label}".`, 'success');
+  } catch (err) {
+    showToast(err.message || 'Không thể xóa biến thể.', 'error');
     btn.disabled = false;
   }
 }

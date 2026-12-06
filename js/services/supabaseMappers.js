@@ -46,12 +46,22 @@ export function normalizeProduct(row, stockInfoMap = new Map()) {
   const id = String(row.id);
   const price = Number(row.price) || 0;
   const isActive = row.is_active !== false;
+  const fulfillmentType = row.fulfillment_type === 'external_api' ? 'external_api' : 'local_stock';
+  const isLegacyOtp = fulfillmentType === 'external_api' && String(row.provider_config?.category || '').trim() === 'otp';
+  const uiTemplate = row.ui_template || (isLegacyOtp ? 'otp_session' : 'instant_card');
   const info = stockInfoMap.get(id) || { total: 0, variants: {} };
   const variantStocks = mergeNormalizedMap(info.variants, 'sum');
   const variantPrices = mergeNormalizedMap(row.variant_prices, 'price');
   const manualStocks = mergeNormalizedMap(row.manual_stocks, 'sum');
+  if (fulfillmentType === 'external_api' && isActive) {
+    const extKeys = Object.keys(variantPrices);
+    const targetKeys = extKeys.length > 0 ? extKeys : [`${normalizeDurationLabel(row.duration || '1 Ngày')}|TK cấp sẵn`];
+    targetKeys.forEach((k) => {
+      if (!variantStocks[k]) variantStocks[k] = 99;
+    });
+  }
   const autoTotal = Object.values(variantStocks).reduce((sum, v) => sum + v, 0) || info.total;
-  const manualTotal = Object.values(manualStocks).reduce((sum, v) => sum + v, 0);
+  const manualTotal = fulfillmentType === 'external_api' ? 0 : Object.values(manualStocks).reduce((sum, v) => sum + v, 0);
   const imageUrl = String(row.image_url || '').trim();
   const rawDetailImageUrl = String(row.detail_image_url || row.banner_url || '').trim();
   return {
@@ -64,7 +74,12 @@ export function normalizeProduct(row, stockInfoMap = new Map()) {
     stock: isActive ? autoTotal + manualTotal : 0,
     variantStocks: isActive ? variantStocks : {},
     variantPrices,
-    manualStocks: isActive ? manualStocks : {},
+    manualStocks: isActive && fulfillmentType !== 'external_api' ? manualStocks : {},
+    fulfillmentType,
+    uiTemplate,
+    providerCode: row.provider_code || row.provider_config?.provider || null,
+    externalServiceId: row.external_service_id || (row.provider_config?.serviceId !== undefined ? String(row.provider_config.serviceId) : null),
+    providerConfig: row.provider_config && typeof row.provider_config === 'object' ? row.provider_config : {},
     warranty: String(row.warranty || '').trim() || 'Bảo hành 1 đổi 1 trọn kỳ',
     imageUrl,
     detailImageUrl: rawDetailImageUrl || imageUrl,
@@ -147,6 +162,7 @@ export function normalizeOrder(row) {
     contact: row.contact || '',
     qrCode,
     checkoutUrl: String(row.checkoutUrl || '').trim(),
+    bankBin: String(row.bin || '').trim(),
     bankAccountNo: String(row.accountNumber || '').trim(),
     bankAccountName: String(row.accountName || '').trim(),
     transferContent: String(row.payosDescription || orderCode).trim(),
@@ -154,6 +170,9 @@ export function normalizeOrder(row) {
     status: String(row.status || 'pending').toUpperCase(),
     createdAt: row.created_at || row.createdAt || new Date().toISOString(),
     paidAt: row.paid_at || row.paidAt || null,
+    orderType: row.order_type || row.orderType || 'product',
+    providerOrderId: row.provider_order_id || row.providerOrderId || null,
+    rawProviderResponse: row.raw_provider_response || row.rawProviderResponse || null,
     credentials: Array.isArray(creds) ? creds : [],
   };
 }

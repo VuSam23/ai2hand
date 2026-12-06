@@ -4,9 +4,12 @@
 import { VIETQR_CONFIG, ACCOUNT_TYPES, isSupabaseConfigured } from '../config/config.js';
 import { stopOrderPolling, getVariantStock, getVariantPrice, isVariantManual, normalizeDurationLabel } from '../services/supabaseApi.js';
 import { readSession } from '../services/authRefresh.js';
+import { isUserLoggedIn } from '../services/adminApi.js';
+import { isOtpProduct } from '../services/otpApi.js';
 import { calculatePromoDiscount } from '../services/promoApi.js';
 import { formatVnd, escapeHtml, showToast } from './uiCommon.js';
 import { applyDeliveredMaskState } from './uiPrebuiltGuide.js';
+import { renderPaymentQrCard } from './uiPaymentQr.js';
 
 let qrTimerInterval = null;
 
@@ -54,9 +57,11 @@ export function syncQtyControls(qty, availStock) {
 export function syncCheckoutVariantUi(state, variantObj) {
   if (!state.checkoutProduct || !variantObj) return;
   state.checkoutVariant = variantObj;
-  const availStock = Number(variantObj.stock) || 0;
-  document.getElementById('checkout-product-name').textContent = `${state.checkoutProduct.name} • ${variantObj.label} (${variantObj.accountType})`;
-  document.getElementById('checkout-product-stock').textContent = availStock === 0 ? 'Hết hàng' : variantObj.isManual ? `Còn lại: ${availStock} suất (Cấp thủ công)` : `Còn lại: ${availStock} tài khoản`;
+  const isOtp = isOtpProduct(state.checkoutProduct);
+  const availStock = isOtp ? 1 : Number(variantObj.stock) || 0;
+  const netLabel = variantObj.network ? ` • Mạng ${variantObj.network}` : '';
+  document.getElementById('checkout-product-name').textContent = `${state.checkoutProduct.name} • ${variantObj.label} (${variantObj.accountType})${netLabel}`;
+  document.getElementById('checkout-product-stock').textContent = availStock === 0 ? 'Hết hàng' : isOtp ? 'Thuê 1 số nhận OTP tự động' : variantObj.isManual ? `Còn lại: ${availStock} suất (Cấp thủ công)` : `Còn lại: ${availStock} tài khoản`;
   document.getElementById('checkout-unit-price').textContent = variantObj.price >= 1000 ? formatVnd(variantObj.price) : 'Chưa đặt giá';
 
   const deliveryNote = document.getElementById('checkout-delivery-note');
@@ -72,8 +77,9 @@ export function syncCheckoutVariantUi(state, variantObj) {
     contactInput.placeholder = isSharedFamily ? 'Ví dụ: ten_cua_ban@gmail.com (Bắt buộc nhập đúng Gmail)' : 'Ví dụ: khachhang@gmail.com hoặc 0912345678';
   }
   if (deliveryNote) {
-    deliveryNote.hidden = !isSharedFamily && !isUpgradeOwner && !showPrebuiltNote;
-    if (isSharedFamily) deliveryNote.textContent = 'Với gói Dùng chung (Add Family), bạn chỉ cần nhập địa chỉ Gmail của bạn ở trên. Ngay sau khi thanh toán, hệ thống sẽ thêm Gmail của bạn vào nhóm Family để kích hoạt gói cước.';
+    deliveryNote.hidden = !isOtp && !isSharedFamily && !isUpgradeOwner && !showPrebuiltNote;
+    if (isOtp) deliveryNote.textContent = 'Thuê 1 số nhận mã OTP tự động. Sau khi thanh toán, số điện thoại & mã OTP hiển thị ngay tại trang Thuê SIM OTP và Đơn hàng của tôi.';
+    else if (isSharedFamily) deliveryNote.textContent = 'Với gói Dùng chung (Add Family), bạn chỉ cần nhập địa chỉ Gmail của bạn ở trên. Ngay sau khi thanh toán, hệ thống sẽ thêm Gmail của bạn vào nhóm Family để kích hoạt gói cước.';
     else if (isUpgradeOwner) deliveryNote.textContent = 'Với gói nâng cấp thủ công, sau khi thanh toán thành công quý khách vui lòng liên hệ Admin (Zalo / Telegram) kèm mã đơn để được hỗ trợ kích hoạt nhanh nhất.';
     else if (showPrebuiltNote) deliveryNote.textContent = 'Email + Password cấp sẵn kèm gói cước. Lưu ý đối với Gmail chỉ hỗ trợ get OTP đăng nhập tối đa 2 lần, trường hợp 2 lần trở lên sẽ tính phí 7.000đ/1 lượt.';
   }
@@ -100,8 +106,29 @@ export function calculateCheckoutTotal(state) {
 }
 
 export function updateCheckoutPriceUi(state) {
+  const total = calculateCheckoutTotal(state);
   const totalEl = document.getElementById('checkout-total-price');
-  if (totalEl) totalEl.textContent = formatVnd(calculateCheckoutTotal(state));
+  if (totalEl) totalEl.textContent = formatVnd(total);
+  const walletBtn = document.getElementById('checkout-wallet-pay-btn');
+  const shortfallBtn = document.getElementById('checkout-topup-shortfall-btn');
+  const availStock = Number(state.checkoutVariant?.stock ?? state.checkoutProduct?.stock ?? 0);
+  const eligible = isSupabaseConfigured() && isUserLoggedIn() && total >= 1000 && availStock > 0;
+  const balance = Number(state.walletBalance || 0);
+  const hasEnough = eligible && balance >= total;
+  if (walletBtn) {
+    walletBtn.hidden = !hasEnough;
+    walletBtn.disabled = !hasEnough;
+    const span = walletBtn.querySelector('span');
+    if (span) span.textContent = `Thanh toán bằng Ví (${formatVnd(balance)} • 0s nhận hàng)`;
+  }
+  if (shortfallBtn) {
+    const showShortfall = eligible && !hasEnough;
+    const missing = Math.max(10000, Math.round(total - balance));
+    shortfallBtn.hidden = !showShortfall;
+    shortfallBtn.dataset.shortfall = String(missing);
+    const span = shortfallBtn.querySelector('span');
+    if (span) span.textContent = `Ví thiếu ${formatVnd(Math.max(0, total - balance))} • Nạp thêm vào ví`;
+  }
 }
 
 export function switchModalStep(step) {
@@ -144,7 +171,9 @@ export function openCheckoutModal(state, product, variantOverride = null) {
     durSelect.value = durations.includes(matched.label) ? matched.label : durations[0];
   }
   syncCheckoutAccountTypeOptions(state, durSelect?.value || matched.label, matched.accountType);
-  syncCheckoutVariantUi(state, resolveCheckoutVariant(product, durSelect?.value || matched.label, document.getElementById('checkout-account-type-select')?.value || matched.accountType));
+  const resolved = resolveCheckoutVariant(product, durSelect?.value || matched.label, document.getElementById('checkout-account-type-select')?.value || matched.accountType);
+  if (variantOverride?.network) resolved.network = variantOverride.network;
+  syncCheckoutVariantUi(state, resolved);
 
   const voucherInput = document.getElementById('checkout-voucher-input');
   const discountNote = document.getElementById('checkout-discount-note');
@@ -204,15 +233,7 @@ function startQrCountdown(seconds = 900) {
 
 export function renderVietQrStep(order) {
   document.getElementById('qr-order-code').textContent = order.orderCode;
-  const qrImg = document.getElementById('vietqr-img');
-  const fallbackMsg = document.getElementById('vietqr-fallback-msg');
-  if (fallbackMsg) fallbackMsg.hidden = true;
-  if (qrImg) { qrImg.hidden = false; qrImg.src = order.qrUrl; }
-  document.getElementById('qr-bank-name').textContent = order.bankAccountName || VIETQR_CONFIG.BANK_NAME;
-  document.getElementById('qr-account-no').textContent = order.bankAccountNo || VIETQR_CONFIG.ACCOUNT_NO;
-  document.getElementById('qr-amount').textContent = formatVnd(order.totalAmount);
-  document.getElementById('copy-amount-btn').dataset.copyValue = String(order.totalAmount);
-  document.getElementById('qr-add-info').textContent = order.transferContent || order.orderCode;
+  renderPaymentQrCard(document.getElementById('checkout-qr-card'), order);
   const payosLink = document.getElementById('payos-checkout-link');
   if (payosLink) { payosLink.href = order.checkoutUrl || '#'; payosLink.hidden = !order.checkoutUrl; }
   switchModalStep('qr');

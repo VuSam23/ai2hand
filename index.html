@@ -133,6 +133,9 @@
       <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
       <path d="m15 5 4 4" />
     </symbol>
+    <symbol id="icon-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m6 9 6 6 6-6" />
+    </symbol>
   </svg>
 
   <!-- Header cố định -->
@@ -157,28 +160,20 @@
           id="global-search"
           type="search"
           class="search-input"
-          placeholder="Tìm ChatGPT, Netflix, Canva, Key Windows..."
+          placeholder="Tìm ChatGPT, Netflix, Canva, OTP..."
           autocomplete="off"
           aria-label="Tìm kiếm gói tài khoản"
         />
       </div>
 
-      <nav class="main-nav" aria-label="Điều hướng chính">
-        <button type="button" class="nav-link is-active" data-tab="home">
-          <svg class="icon" aria-hidden="true"><use href="#icon-store" /></svg>
-          <span>Cửa hàng</span>
-        </button>
-        <button type="button" class="nav-link" data-tab="my-orders" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
-          <span>Đơn hàng của tôi</span>
-        </button>
-        <button type="button" class="nav-link" data-tab="admin" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#icon-settings" /></svg>
-          <span>Admin Kho</span>
-        </button>
-      </nav>
-
       <div class="header-actions">
+        <div id="header-wallet-bar" class="header-wallet-bar" hidden>
+          <span class="wallet-balance-pill" title="Số dư ví nội bộ">
+            <span>Ví:</span>
+            <strong id="header-wallet-balance">0đ</strong>
+          </span>
+          <button type="button" class="btn btn-primary btn-wallet-topup" id="header-topup-btn">Nạp tiền</button>
+        </div>
         <button type="button" class="btn btn-ghost header-filter-btn" id="header-filter-toggle" aria-label="Bộ lọc sản phẩm" aria-expanded="false">
           <svg class="icon text-primary" aria-hidden="true"><use href="#icon-filter" /></svg>
           <span>Lọc</span>
@@ -191,102 +186,73 @@
           title="Tài khoản của tôi"
           aria-label="Tài khoản của tôi"
         >
-          <svg class="icon" aria-hidden="true"><use href="#icon-user" /></svg>
+          <span id="header-user-guest" class="header-user-guest">
+            <svg class="icon" aria-hidden="true"><use href="#icon-user" /></svg>
+            <span class="header-login-label">Đăng nhập</span>
+          </span>
+          <span id="header-user-profile" class="header-user-profile" hidden>
+            <span class="header-user-avatar-wrap">
+              <span id="header-user-initial" class="header-user-initial">U</span>
+              <span class="header-user-online-dot" aria-hidden="true"></span>
+            </span>
+            <span id="header-user-name" class="header-user-name">user</span>
+            <svg class="icon header-chevron-icon" aria-hidden="true"><use href="#icon-chevron-down" /></svg>
+          </span>
         </button>
       </div>
     </div>
   </header>
 
-  <main class="container page-main">
+  <!-- Dashboard Shell: Sidebar Trái Cố Định (240px) + Nội Dung Chính -->
+  <div class="container app-shell">
+    <aside class="app-sidebar" aria-label="Menu điều hướng dịch vụ">
+      <div class="sidebar-nav-sections">
+        <div class="sidebar-nav-group">
+          <div class="sidebar-group-label">DỊCH VỤ</div>
+          <button type="button" class="sidebar-nav-item is-active" data-tab="home">
+            <svg class="icon" aria-hidden="true"><use href="#icon-store" /></svg>
+            <span>Cửa hàng Tài khoản</span>
+          </button>
+          <button type="button" class="sidebar-nav-item" data-tab="otp">
+            <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+            <span>Thuê SIM OTP</span>
+          </button>
+        </div>
+
+        <div class="sidebar-nav-group">
+          <div class="sidebar-group-label">CÁ NHÂN</div>
+          <button type="button" class="sidebar-nav-item" data-tab="my-orders" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
+            <span>Đơn hàng của tôi</span>
+          </button>
+          <button type="button" class="sidebar-nav-item" id="sidebar-topup-btn" data-tab="topup">
+            <svg class="icon" aria-hidden="true"><use href="#icon-key" /></svg>
+            <span>Nạp tiền vào ví</span>
+          </button>
+        </div>
+
+        <div class="sidebar-nav-group" id="sidebar-admin-group" hidden>
+          <div class="sidebar-group-label">QUẢN TRỊ</div>
+          <button type="button" class="sidebar-nav-item" data-tab="admin" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-settings" /></svg>
+            <span>Admin Kho &amp; API</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer-card">
+        <div class="sidebar-footer-badge">⚡ Hỗ trợ trực tuyến 24/7</div>
+        <p class="sidebar-footer-text">Giao tự động 5s • Bảo hành 1 đổi 1</p>
+      </div>
+    </aside>
+
+    <main class="app-main page-main">
     <!-- ================================================================
          VIEW 1: TRANG CHỦ CHÍNH (MẶC ĐỊNH KHI MỞ WEB)
          ================================================================ -->
     <section id="view-home" class="tab-view is-active" aria-labelledby="home-heading">
       <div class="home-layout">
-        <!-- Sidebar Trái: Danh mục, Lọc giá, Cam kết -->
-        <aside id="home-sidebar" class="home-sidebar" aria-label="Bộ lọc sản phẩm">
-          <!-- Khối 1: Danh mục -->
-          <div class="sidebar-card">
-            <div class="sidebar-card-head">
-              <h2 class="sidebar-title">Danh Mục Tài Khoản</h2>
-            </div>
-            <div id="category-filters" class="category-list" role="tablist" aria-label="Lọc theo danh mục"></div>
-          </div>
-
-          <!-- Khối 2: Lọc theo khoảng giá -->
-          <div class="sidebar-card">
-            <div class="sidebar-card-head">
-              <h2 class="sidebar-title">
-                <svg class="icon text-primary" aria-hidden="true"><use href="#icon-filter" /></svg>
-                Lọc Khoảng Giá
-              </h2>
-            </div>
-            <div id="price-filters" class="price-filter-list">
-              <label class="price-radio">
-                <input type="radio" name="price_filter" value="all" checked />
-                <span>Tất cả mức giá</span>
-              </label>
-              <label class="price-radio">
-                <input type="radio" name="price_filter" value="under_50" />
-                <span>Dưới 50.000₫</span>
-              </label>
-              <label class="price-radio">
-                <input type="radio" name="price_filter" value="50_100" />
-                <span>50.000₫ – 100.000₫</span>
-              </label>
-              <label class="price-radio">
-                <input type="radio" name="price_filter" value="100_200" />
-                <span>100.000₫ – 200.000₫</span>
-              </label>
-              <label class="price-radio">
-                <input type="radio" name="price_filter" value="above_200" />
-                <span>Trên 200.000₫</span>
-              </label>
-            </div>
-          </div>
-
-          <!-- Khối 3: Cam kết & Hỗ trợ -->
-          <div class="sidebar-card sidebar-trust-card">
-            <h2 class="sidebar-title">
-              <svg class="icon text-secondary" aria-hidden="true"><use href="#icon-shield" /></svg>
-              Cam Kết &amp; Hỗ Trợ
-            </h2>
-            <div class="sidebar-trust-items">
-              <div class="sidebar-trust-item">
-                <strong>Bảo hành 1 đổi 1</strong>
-                <span>Đổi mới ngay nếu phát sinh lỗi suốt thời gian dùng.</span>
-              </div>
-              <div class="sidebar-trust-item">
-                <strong>Giao tự động 5s</strong>
-                <span>Trả tài khoản ngay trên màn hình sau khi quét VietQR.</span>
-              </div>
-            </div>
-            <a class="btn btn-secondary btn-block" href="https://zalo.me/0373786203" target="_blank" rel="noopener noreferrer">
-              <svg class="icon" aria-hidden="true"><use href="#icon-support" /></svg>
-              <span>Chat Zalo Kỹ Thuật</span>
-            </a>
-            <a class="btn btn-ghost btn-block" href="https://t.me/Acc2Hand" target="_blank" rel="noopener noreferrer" style="margin-top:0.4rem;">
-              <span>Telegram Hỗ Trợ (@Acc2Hand)</span>
-            </a>
-          </div>
-        </aside>
-
-        <!-- Cột Phải: Banner + Toolbar + Lưới Sản Phẩm -->
         <div class="home-catalog">
-          <!-- Banner Khuyến Mãi -->
-          <div class="home-banner">
-            <div class="banner-content">
-              <span class="banner-pill">⚡ GIAO TỰ ĐỘNG 24/7</span>
-              <h1 id="home-heading" class="banner-title">Kho Tài Khoản AI &amp; Giải Trí Giá Rẻ – Bảo Hành 1 Đổi 1</h1>
-              <p class="banner-desc">Cấp mã kích hoạt và tài khoản riêng tư tự động sau 5 giây thanh toán VietQR.</p>
-              <a href="#catalog-toolbar" class="banner-cta">
-                <span>Khám phá ngay</span>
-                <svg class="icon" aria-hidden="true"><use href="#icon-arrow-down" /></svg>
-              </a>
-            </div>
-            <div class="banner-emblem" aria-hidden="true">24/7</div>
-          </div>
-
           <!-- Mobile Search & Filter Toggle Bar -->
           <div class="mobile-controls-row">
             <div class="mobile-search-wrap">
@@ -306,35 +272,90 @@
             </button>
           </div>
 
-          <!-- Toolbar: Tiêu đề, Sắp xếp, Trust Badges -->
-          <div id="catalog-toolbar" class="catalog-toolbar-card">
-            <div class="toolbar-top">
-              <div>
-                <div class="toolbar-title-row">
-                  <h2 class="section-title">Tất Cả Sản Phẩm Tài Khoản</h2>
-                  <span class="result-count-pill" id="catalog-count">Đang tải...</span>
-                </div>
-                <p class="section-subtitle">Bấm vào tên sản phẩm để xem chi tiết, hoặc bấm Mua ngay để thanh toán VietQR.</p>
+          <!-- Tiêu đề tối giản + 3 Dropdown Toggle (Danh mục, Khoảng giá, Sắp xếp) trên 1 hàng -->
+          <div class="store-header-bar">
+            <div class="toolbar-title-row">
+              <h1 id="home-heading" class="section-title">Tất Cả Sản Phẩm Tài Khoản</h1>
+              <span class="result-count-pill" id="catalog-count">Đang tải...</span>
+            </div>
+
+            <aside id="home-sidebar" class="home-sidebar home-filter-bar filter-toolbar" aria-label="Bộ lọc sản phẩm">
+              <div class="filter-dropdown" id="category-dropdown">
+                <button type="button" id="category-dropdown-trigger" class="filter-dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="category-filters">
+                  <span class="filter-dropdown-label">Danh mục:</span>
+                  <strong id="category-dropdown-value" class="filter-dropdown-value">Tất cả</strong>
+                  <span class="filter-dropdown-arrow" aria-hidden="true">▾</span>
+                </button>
+                <div id="category-filters" class="filter-dropdown-menu" role="listbox" aria-label="Lọc theo danh mục" hidden></div>
               </div>
+
+              <div class="filter-dropdown" id="price-dropdown">
+                <button type="button" id="price-dropdown-trigger" class="filter-dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="price-filters">
+                  <span class="filter-dropdown-label">Khoảng giá:</span>
+                  <strong id="price-dropdown-value" class="filter-dropdown-value">Tất cả</strong>
+                  <span class="filter-dropdown-arrow" aria-hidden="true">▾</span>
+                </button>
+                <div id="price-filters" class="filter-dropdown-menu" role="listbox" aria-label="Lọc theo khoảng giá" hidden>
+                  <button type="button" class="filter-dropdown-item is-selected" data-price-range="all" role="option" aria-selected="true">
+                    <span class="filter-item-check" aria-hidden="true">✓</span>
+                    <span class="filter-item-text">Tất cả mức giá</span>
+                  </button>
+                  <button type="button" class="filter-dropdown-item" data-price-range="under_50" role="option" aria-selected="false">
+                    <span class="filter-item-check" aria-hidden="true">✓</span>
+                    <span class="filter-item-text">Dưới 50.000₫</span>
+                  </button>
+                  <button type="button" class="filter-dropdown-item" data-price-range="50_100" role="option" aria-selected="false">
+                    <span class="filter-item-check" aria-hidden="true">✓</span>
+                    <span class="filter-item-text">50.000₫ – 100.000₫</span>
+                  </button>
+                  <button type="button" class="filter-dropdown-item" data-price-range="100_200" role="option" aria-selected="false">
+                    <span class="filter-item-check" aria-hidden="true">✓</span>
+                    <span class="filter-item-text">100.000₫ – 200.000₫</span>
+                  </button>
+                  <button type="button" class="filter-dropdown-item" data-price-range="above_200" role="option" aria-selected="false">
+                    <span class="filter-item-check" aria-hidden="true">✓</span>
+                    <span class="filter-item-text">Trên 200.000₫</span>
+                  </button>
+                </div>
+              </div>
+
               <div class="sort-wrap">
-                <label for="catalog-sort">Sắp xếp:</label>
+                <label for="catalog-sort" class="filter-dropdown-label">Sắp xếp:</label>
                 <select id="catalog-sort" class="sort-select">
                   <option value="default">Mặc định</option>
                   <option value="price_asc">Giá: Thấp đến Cao</option>
                   <option value="price_desc">Giá: Cao đến Thấp</option>
                 </select>
               </div>
-            </div>
 
-            <div class="toolbar-badges">
-              <span class="mini-badge is-live">⚡ Giao ngay 24/7 trong 5s</span>
-              <span class="mini-badge">🛡️ Bảo hành minh bạch 1 đổi 1</span>
-              <span class="mini-badge">✅ Kiểm tra hoạt động 100%</span>
-            </div>
+              <button type="button" id="filter-reset-btn" class="filter-reset-btn" hidden>Đặt lại</button>
+            </aside>
           </div>
 
           <!-- Lưới Sản Phẩm -->
           <div class="product-grid" id="product-grid" aria-live="polite"></div>
+
+          <!-- Dải banner Cam kết & Hỗ trợ gọn ở chân trang Cửa hàng -->
+          <div class="store-trust-banner">
+            <div class="store-trust-info">
+              <div class="store-trust-badge">
+                <svg class="icon text-secondary" aria-hidden="true"><use href="#icon-shield" /></svg>
+                <div>
+                  <strong>Cam Kết Bảo Hành 1 Đổi 1 • Giao Tự Động 5s</strong>
+                  <span class="section-subtitle">Đổi mới ngay nếu phát sinh lỗi trong suốt thời gian sử dụng.</span>
+                </div>
+              </div>
+            </div>
+            <div class="store-trust-actions">
+              <a class="btn btn-secondary" href="https://zalo.me/0373786203" target="_blank" rel="noopener noreferrer">
+                <svg class="icon" aria-hidden="true"><use href="#icon-support" /></svg>
+                <span>Chat Zalo Kỹ Thuật</span>
+              </a>
+              <a class="btn btn-ghost" href="https://t.me/Acc2Hand" target="_blank" rel="noopener noreferrer">
+                <span>Telegram (@Acc2Hand)</span>
+              </a>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -482,9 +503,160 @@
     </section>
 
     <!-- ================================================================
+         VIEW 3A: TRANG THUÊ SIM OTP (#view-otp)
+         ================================================================ -->
+    <section id="view-otp" class="tab-view" aria-labelledby="otp-heading" hidden>
+      <div class="otp-layout">
+        <article class="panel-card otp-panel">
+          <div class="panel-header">
+            <h1 id="otp-heading" class="section-title">Thuê SIM Nhận Mã OTP</h1>
+            <p class="section-subtitle">Chọn ứng dụng cần nhận mã và nhà mạng, cấp số ngay lập tức bằng số dư Ví.</p>
+          </div>
+          <div class="otp-search-wrap">
+            <svg class="icon search-icon" aria-hidden="true"><use href="#icon-search" /></svg>
+            <input id="otp-service-search" type="search" class="search-input" placeholder="Tìm Facebook, Google, Telegram, TikTok..." autocomplete="off" />
+          </div>
+          <div id="otp-service-list" class="otp-service-list" role="listbox" aria-label="Danh sách dịch vụ OTP"></div>
+          <div class="form-group" style="margin-top:0.85rem;">
+            <label>Chọn nhà mạng</label>
+            <div id="otp-network-options" class="otp-network-grid">
+              <button type="button" class="otp-net-chip is-active" data-network="">Ngẫu nhiên</button>
+              <button type="button" class="otp-net-chip" data-network="Viettel">Viettel</button>
+              <button type="button" class="otp-net-chip" data-network="Mobifone">Mobifone</button>
+              <button type="button" class="otp-net-chip" data-network="Vinaphone">Vinaphone</button>
+            </div>
+          </div>
+          <div id="otp-selected-summary" class="otp-selected-box" hidden></div>
+          <button type="button" id="otp-rent-btn" class="btn btn-primary btn-block" style="margin-top:0.85rem;" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+            <span>Thuê số ngay (Trừ ví)</span>
+          </button>
+        </article>
+
+        <article class="panel-card otp-panel">
+          <div class="panel-header otp-sessions-head">
+            <div>
+              <h2 class="section-title">Phiên Thuê Số &amp; Nhận OTP Trực Tiếp</h2>
+              <p class="section-subtitle">Tự động kiểm tra mã OTP mỗi 5 giây (hiển thị các phiên trong 24 giờ qua).</p>
+            </div>
+            <span class="api-live-pill">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span>Auto Check 5s</span>
+            </span>
+          </div>
+          <div id="otp-sessions-list" class="otp-sessions-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         VIEW 3A-2: TRANG NẠP TIỀN VÍ NỘI BỘ (#view-topup)
+         ================================================================ -->
+    <section id="view-topup" class="tab-view" aria-labelledby="topup-heading" hidden>
+      <div class="topup-page-header">
+        <div>
+          <h1 id="topup-heading" class="section-title">Nạp Tiền Vào Ví</h1>
+          <p class="section-subtitle">Quét mã VietQR payOS, hệ thống tự động cộng số dư sau 3–5 giây.</p>
+        </div>
+        <div class="topup-balance-badge">
+          <span>Số dư hiện tại:</span>
+          <strong id="topup-current-balance">0đ</strong>
+        </div>
+      </div>
+
+      <div class="topup-layout">
+        <!-- Cột trái (55%): Chọn mệnh giá -> Quét QR thanh toán -->
+        <article class="panel-card topup-panel">
+          <div id="topup-step-select">
+            <div class="panel-header">
+              <h2 class="section-title">Tạo lệnh nạp tiền VietQR</h2>
+              <p class="section-subtitle">Chọn nhanh mệnh giá hoặc nhập số tiền muốn nạp (tối thiểu 10.000đ).</p>
+            </div>
+            <div id="topup-prefill-note" class="topup-prefill-note" hidden></div>
+            <form id="topup-form" class="topup-form">
+              <div class="form-group">
+                <label for="topup-amount-input">Số tiền cần nạp (VNĐ)</label>
+                <div class="topup-input-wrap">
+                  <input id="topup-amount-input" type="text" inputmode="numeric" class="form-input topup-amount-input" value="50.000" autocomplete="off" required />
+                  <span class="topup-currency-suffix">VNĐ</span>
+                </div>
+              </div>
+              <div class="topup-presets-grid" role="group" aria-label="Mệnh giá nạp nhanh">
+                <button type="button" class="topup-preset-btn" data-topup-amount="10000">10.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="20000">20.000đ</button>
+                <button type="button" class="topup-preset-btn is-selected" data-topup-amount="50000">50.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="100000">100.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="200000">200.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="300000">300.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="500000">500.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="1000000">1.000.000đ</button>
+                <button type="button" class="topup-preset-btn" data-topup-amount="2000000">2.000.000đ</button>
+              </div>
+              <button type="submit" id="topup-submit-btn" class="btn btn-primary btn-block">
+                <svg class="icon" aria-hidden="true"><use href="#icon-qr" /></svg>
+                <span>Tạo mã QR</span>
+              </button>
+            </form>
+          </div>
+
+          <div id="topup-step-qr" class="topup-step-qr" hidden>
+            <div class="topup-qr-topbar">
+              <button type="button" id="topup-change-amount-btn" class="topup-back-btn">← Đổi mệnh giá khác</button>
+              <div class="topup-qr-meta">
+                <span>Mã: <strong id="topup-order-code" class="mono-text">---</strong></span>
+                <span class="qr-timer-pill" id="topup-qr-countdown">15:00</span>
+              </div>
+            </div>
+
+            <div id="topup-qr-card"></div>
+
+            <div class="topup-qr-warning">
+              ⚠️ Vui lòng chuyển đúng <strong>Số tiền</strong> và <strong>Nội dung chuyển khoản</strong> bên trên. Hệ thống tự động cộng số dư sau 3–5 giây.
+            </div>
+
+            <div class="topup-qr-actions">
+              <a id="topup-payos-link" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                <span>Mở trang thanh toán payOS</span>
+              </a>
+              <button type="button" class="btn btn-secondary btn-block" id="topup-check-status-btn">
+                <svg class="icon" aria-hidden="true"><use href="#icon-check" /></svg>
+                <span>Tôi đã thanh toán • Kiểm tra ngay</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-block" id="topup-recreate-btn" hidden>
+                <span>Tạo lại mã QR mới</span>
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <!-- Cột phải (45%): Lịch sử nạp tiền gần nhất & Lưu ý -->
+        <article class="panel-card topup-history-panel">
+          <div class="panel-header topup-history-head">
+            <div>
+              <h2 class="section-title">Lịch sử nạp tiền gần đây</h2>
+              <p class="section-subtitle">Hiển thị tối đa 10 giao dịch nạp ví gần nhất.</p>
+            </div>
+            <span class="result-count-pill" id="topup-history-count">0 giao dịch</span>
+          </div>
+
+          <div id="topup-history-list" class="topup-history-list"></div>
+
+          <div class="topup-notice-box">
+            <strong>💡 Lưu ý chuyển khoản nhanh 24/7</strong>
+            <ul>
+              <li>Hỗ trợ quét QR từ mọi app Ngân hàng &amp; Ví điện tử tại Việt Nam.</li>
+              <li>Số dư tự động cập nhật ngay khi payOS xác nhận (thường 3–5 giây).</li>
+              <li>Quá 2 phút chưa thấy tiền? Liên hệ Zalo / Telegram kèm mã giao dịch để được cộng tay.</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ================================================================
          VIEW 3B: TRANG TÀI KHOẢN NGƯỜI DÙNG (ACCOUNT USER VIEW)
          ================================================================ -->
-    <section id="view-account" class="tab-view" aria-labelledby="account-welcome-title" hidden>
+    <section id="view-account" class="tab-view" aria-labelledby="acc-sidebar-name" hidden>
       <!-- Top Breadcrumb & Micro-Bar -->
       <div class="account-topbar">
         <nav class="detail-breadcrumb" aria-label="Breadcrumb Tài khoản">
@@ -492,7 +664,7 @@
           <span>/</span>
           <span>Tài khoản của tôi</span>
           <span>/</span>
-          <strong class="text-primary">Tổng quan tài khoản</strong>
+          <strong class="text-primary">Đơn hàng &amp; Tài khoản</strong>
         </nav>
         <div class="api-live-pill">
           <span class="pulse-dot" aria-hidden="true"></span>
@@ -500,11 +672,11 @@
         </div>
       </div>
 
-      <!-- Main Grid Workspace -->
-      <div class="account-layout">
-        <!-- LEFT SIDEBAR -->
-        <aside class="account-sidebar" aria-label="Menu tài khoản">
-          <div class="user-quick-card">
+      <!-- Full-width 1-Column Workspace -->
+      <div class="account-workspace">
+        <!-- Profile Header Bar -->
+        <div class="account-profile-bar">
+          <div class="account-profile-identity">
             <div class="user-avatar" id="acc-sidebar-avatar">NV</div>
             <div class="user-quick-info">
               <h2 id="acc-sidebar-name">Nguyễn Văn A</h2>
@@ -512,119 +684,55 @@
             </div>
           </div>
 
-          <nav class="account-nav" aria-label="Điều hướng tài khoản">
-            <button type="button" class="account-nav-item is-active" id="acc-nav-overview">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-user" /></svg>
-                <span>Tổng quan</span>
-              </span>
-            </button>
-            <button type="button" class="account-nav-item" id="acc-nav-orders">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
-                <span>Đơn hàng &amp; Tài khoản</span>
-              </span>
+          <div class="account-profile-actions">
+            <button type="button" class="btn btn-ghost account-pill-btn is-active" id="acc-nav-orders">
+              <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
+              <span>Đơn hàng &amp; Tài khoản</span>
               <span class="result-count-pill" id="acc-sidebar-order-count">0 đơn</span>
             </button>
-            <button type="button" class="account-nav-item" id="acc-nav-profile">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-edit" /></svg>
-                <span>Thông tin &amp; Liên hệ</span>
-              </span>
+            <button type="button" class="btn btn-ghost account-pill-btn" id="acc-nav-profile">
+              <svg class="icon" aria-hidden="true"><use href="#icon-edit" /></svg>
+              <span>Thông tin &amp; Liên hệ</span>
             </button>
-            <button type="button" class="account-nav-item text-error" id="user-logout-btn">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
-                <span>Đăng xuất tài khoản</span>
-              </span>
+            <button type="button" class="btn btn-ghost text-error account-pill-btn" id="user-logout-btn">
+              <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+              <span>Đăng xuất</span>
             </button>
-          </nav>
-
-          <div class="sidebar-card account-assurance-card">
-            <div class="assurance-head">
-              <svg class="icon text-secondary" aria-hidden="true"><use href="#icon-shield" /></svg>
-              <strong>Cam kết Bản Quyền 100%</strong>
-            </div>
-            <p>
-              Mọi tài khoản &amp; key được cấp phát trực tiếp từ máy chủ đối tác, bảo hành trọn thời hạn sử dụng.
-            </p>
           </div>
-        </aside>
+        </div>
 
-        <!-- RIGHT MAIN CONTENT -->
+        <!-- MAIN CONTENT -->
         <div class="account-main">
-          <!-- Tab 1: Tổng quan -->
-          <div id="acc-tab-overview" style="display:flex;flex-direction:column;gap:1rem;">
-            <!-- Welcome Card -->
-            <article class="welcome-card">
-              <div class="welcome-info">
-                <div class="welcome-title-row">
-                  <h1 id="account-welcome-title" class="welcome-title">Xin chào, Nguyễn Văn A 👋</h1>
-                  <span class="member-badge" id="acc-member-tier">Thành viên Bạc</span>
-                </div>
-                <p class="welcome-meta" id="acc-welcome-meta">
-                  khachhang@gmail.com • Zalo: 0912345678 • Tham gia: 12/02/2026
-                </p>
-              </div>
-              <button type="button" class="btn btn-ghost" id="acc-toggle-edit-btn">
-                <svg class="icon" aria-hidden="true"><use href="#icon-edit" /></svg>
-                <span>Chỉnh sửa thông tin</span>
-              </button>
-            </article>
-
-            <!-- Form chỉnh sửa thông tin cá nhân (Ẩn/Hiện) -->
-            <article id="acc-profile-card" class="panel-card profile-edit-card" hidden>
-              <div class="panel-header">
-                <h2 class="section-title">Cập Nhật Thông Tin Nhận Hàng Mặc Định</h2>
-                <p class="section-subtitle">Thông tin này được lưu trên trình duyệt của bạn và tự động điền khi mua gói mới.</p>
-              </div>
-              <form id="acc-profile-form" class="admin-form">
-                <div class="form-row">
-                  <div class="form-group">
-                    <label for="acc-input-name">Họ và tên hiển thị *</label>
-                    <input id="acc-input-name" type="text" class="form-input" placeholder="Nguyễn Văn A" required />
-                  </div>
-                  <div class="form-group">
-                    <label for="acc-input-email">Email nhận tài khoản *</label>
-                    <input id="acc-input-email" type="email" class="form-input" placeholder="khachhang@gmail.com" required />
-                  </div>
+          <!-- Form chỉnh sửa thông tin cá nhân (Ẩn/Hiện) -->
+          <article id="acc-profile-card" class="panel-card profile-edit-card" hidden>
+            <div class="panel-header">
+              <h2 class="section-title">Cập Nhật Thông Tin Nhận Hàng Mặc Định</h2>
+              <p class="section-subtitle">Thông tin này được lưu trên trình duyệt của bạn và tự động điền khi mua gói mới.</p>
+            </div>
+            <form id="acc-profile-form" class="admin-form">
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="acc-input-name">Họ và tên hiển thị *</label>
+                  <input id="acc-input-name" type="text" class="form-input" placeholder="Nguyễn Văn A" required />
                 </div>
                 <div class="form-group">
-                  <label for="acc-input-phone">Số điện thoại Zalo hỗ trợ bảo hành</label>
-                  <input id="acc-input-phone" type="tel" class="form-input" placeholder="0912345678" />
-                </div>
-                <div class="profile-form-actions">
-                  <button type="submit" class="btn btn-primary">Lưu thông tin</button>
-                  <button type="button" class="btn btn-ghost" id="acc-cancel-edit-btn">Đóng</button>
-                </div>
-              </form>
-            </article>
-
-            <!-- Quick Technical Support Box -->
-            <div class="support-banner-card">
-              <div class="support-banner-info">
-                <div class="support-banner-icon">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-support" /></svg>
-                </div>
-                <div>
-                  <h3>Cần hỗ trợ đổi pass hoặc bảo hành tài khoản?</h3>
-                  <p>Kỹ thuật viên trực Zalo 24/7 hỗ trợ giải quyết trong 1–3 phút.</p>
+                  <label for="acc-input-email">Email nhận tài khoản *</label>
+                  <input id="acc-input-email" type="email" class="form-input" placeholder="khachhang@gmail.com" required />
                 </div>
               </div>
-              <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
-                <a class="btn btn-secondary" href="https://zalo.me/0373786203" target="_blank" rel="noopener noreferrer">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-support" /></svg>
-                  <span>Chat Zalo Hỗ Trợ</span>
-                </a>
-                <a class="btn btn-ghost" href="https://t.me/Acc2Hand" target="_blank" rel="noopener noreferrer">
-                  <span>Telegram (@Acc2Hand)</span>
-                </a>
+              <div class="form-group">
+                <label for="acc-input-phone">Số điện thoại Zalo hỗ trợ bảo hành</label>
+                <input id="acc-input-phone" type="tel" class="form-input" placeholder="0912345678" />
               </div>
-            </div>
-          </div>
+              <div class="profile-form-actions">
+                <button type="submit" class="btn btn-primary">Lưu thông tin</button>
+                <button type="button" class="btn btn-ghost" id="acc-cancel-edit-btn">Đóng</button>
+              </div>
+            </form>
+          </article>
 
-          <!-- Tab 2: Đơn hàng & Tài khoản -->
-          <div id="acc-tab-orders" style="display:flex;flex-direction:column;gap:1rem;" hidden>
+          <!-- Tab Đơn hàng & Tài khoản -->
+          <div id="acc-tab-orders" style="display:flex;flex-direction:column;gap:1rem;">
             <!-- 2 Stat Cards -->
             <div class="stat-grid">
               <article class="stat-card">
@@ -658,6 +766,12 @@
 
             <!-- Recent Purchases Table / Mobile Cards -->
             <article class="panel-card account-orders-card" id="acc-orders-section">
+              <div id="account-order-type-tabs" class="acc-type-tabs" role="tablist" aria-label="Phân loại đơn hàng">
+                <button type="button" class="filter-chip is-active" data-order-type-tab="all" role="tab" aria-selected="true">Tất cả</button>
+                <button type="button" class="filter-chip" data-order-type-tab="accounts" role="tab" aria-selected="false">Tài khoản &amp; Key</button>
+                <button type="button" class="filter-chip" data-order-type-tab="otp" role="tab" aria-selected="false">Thuê SIM OTP</button>
+                <button type="button" class="filter-chip" data-order-type-tab="topup" role="tab" aria-selected="false">Lịch sử Nạp ví</button>
+              </div>
               <div class="account-orders-head" style="flex-wrap:wrap;gap:0.5rem;">
                 <div class="orders-title-wrap">
                   <h2 class="section-title">Đơn hàng &amp; Tài khoản nhận gần đây</h2>
@@ -669,6 +783,7 @@
                     <option value="all">Tất cả trạng thái</option>
                     <option value="PAID">Đã bàn giao</option>
                     <option value="PENDING_MANUAL">Chờ cấp thủ công</option>
+                    <option value="CANCELLED">Đã hủy số</option>
                   </select>
                 </div>
               </div>
@@ -767,6 +882,12 @@
               <span class="account-nav-label">
                 <svg class="icon" aria-hidden="true"><use href="#icon-edit" /></svg>
                 <span>Nhập &amp; Quản lý Kho</span>
+              </span>
+            </button>
+            <button type="button" class="account-nav-item" data-admin-tab="providers">
+              <span class="account-nav-label">
+                <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+                <span>Nguồn API &amp; Đồng bộ</span>
               </span>
             </button>
             <button type="button" class="account-nav-item" data-admin-tab="orders">
@@ -1023,10 +1144,58 @@
               <div id="admin-orders-list" class="admin-stock-list admin-table-wrap"></div>
             </article>
           </div>
+
+          <!-- Tab 5: Nguồn API & Đồng bộ -->
+          <div id="admin-tab-providers" style="display:flex;flex-direction:column;gap:1rem;" hidden>
+            <article class="panel-card">
+              <div class="panel-header">
+                <h3 class="section-title">Đồng Bộ Dịch Vụ &amp; Giá Từ Nguồn API</h3>
+                <p class="section-subtitle">Kéo danh mục dịch vụ mới nhất từ đối tác, tự động tính giá bán theo biên lợi nhuận và ẩn dịch vụ ngừng cấp.</p>
+              </div>
+              <form id="admin-sync-provider-form" class="admin-form">
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="admin-sync-source">Nguồn cung &amp; Dịch vụ *</label>
+                    <select id="admin-sync-source" class="form-input">
+                      <option value="hupsms|otp">HupSMS - Thuê SIM OTP</option>
+                      <option value="hupsms|vip-proxy">HupSMS - Proxy VIP</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="admin-sync-round">Làm tròn lên (VNĐ)</label>
+                    <input id="admin-sync-round" type="number" class="form-input" min="1" step="100" value="1000" required />
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div class="form-group">
+                    <label for="admin-sync-markup-fixed">Cộng thêm số tiền cố định (VNĐ)</label>
+                    <input id="admin-sync-markup-fixed" type="number" class="form-input" min="0" step="500" value="3000" />
+                  </div>
+                  <div class="form-group">
+                    <label for="admin-sync-markup-percent">Cộng thêm % lợi nhuận (%)</label>
+                    <input id="admin-sync-markup-percent" type="number" class="form-input" min="0" step="1" value="0" />
+                  </div>
+                </div>
+                <button type="submit" id="admin-sync-submit-btn" class="btn btn-primary">
+                  <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+                  <span>Đồng bộ ngay</span>
+                </button>
+              </form>
+            </article>
+
+            <article class="panel-card">
+              <div class="panel-header">
+                <h3 class="section-title">Danh Sách Sản Phẩm Nguồn API (<code>external_api</code>)</h3>
+                <p class="section-subtitle">Theo dõi giá gốc đối tác, lãi ròng mỗi đơn, sửa nhanh giá bán hoặc bật/tắt hiển thị.</p>
+              </div>
+              <div id="admin-api-products-list" class="acc-table-wrap"></div>
+            </article>
+          </div>
         </div>
       </div>
     </section>
-  </main>
+    </main>
+  </div>
 
   <footer class="site-footer">
     <div class="container footer-inner">
@@ -1040,6 +1209,10 @@
     <button type="button" class="mobile-nav-btn is-active" data-tab="home">
       <svg class="icon" aria-hidden="true"><use href="#icon-store" /></svg>
       <span>Cửa hàng</span>
+    </button>
+    <button type="button" class="mobile-nav-btn" data-tab="otp">
+      <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+      <span>Thuê OTP</span>
     </button>
     <button type="button" class="mobile-nav-btn" data-tab="my-orders" hidden>
       <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
@@ -1146,6 +1319,14 @@
             <svg class="icon" aria-hidden="true"><use href="#icon-qr" /></svg>
             <span>Tạo Mã VietQR Thanh Toán</span>
           </button>
+          <button type="button" class="btn btn-secondary btn-block" id="checkout-wallet-pay-btn" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+            <span>Thanh toán bằng Ví (0s nhận hàng)</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-block topup-shortfall-btn" id="checkout-topup-shortfall-btn" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#icon-key" /></svg>
+            <span>Ví thiếu • Nạp thêm vào ví</span>
+          </button>
         </form>
 
         <!-- Bước 2 -->
@@ -1158,54 +1339,7 @@
             <span class="qr-timer-pill" id="qr-countdown">15:00</span>
           </div>
 
-          <div class="qr-layout">
-            <div class="qr-image-box">
-              <img id="vietqr-img" src="" alt="Mã QR thanh toán VietQR" loading="eager" />
-              <div id="vietqr-fallback-msg" class="qr-fallback-msg" hidden>
-                Không tải được ảnh QR tự động. Vui lòng dùng nút <strong>Copy</strong> Số tài khoản và Nội dung chuyển khoản bên cạnh.
-              </div>
-              <p class="qr-caption">Mở App Ngân hàng bất kỳ để quét mã</p>
-            </div>
-
-            <div class="bank-details">
-              <div class="copy-row">
-                <div>
-                  <span class="copy-label">Ngân hàng</span>
-                  <strong id="qr-bank-name">MB Bank</strong>
-                </div>
-              </div>
-              <div class="copy-row">
-                <div>
-                  <span class="copy-label">Số tài khoản</span>
-                  <strong id="qr-account-no" class="mono-text">---</strong>
-                </div>
-                <button type="button" class="copy-btn" data-copy-target="qr-account-no" data-copy-label="Số tài khoản">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg>
-                  <span>Copy</span>
-                </button>
-              </div>
-              <div class="copy-row">
-                <div>
-                  <span class="copy-label">Số tiền</span>
-                  <strong id="qr-amount" class="text-primary">0₫</strong>
-                </div>
-                <button type="button" class="copy-btn" id="copy-amount-btn" data-copy-value="" data-copy-label="Số tiền">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg>
-                  <span>Copy</span>
-                </button>
-              </div>
-              <div class="copy-row is-highlight">
-                <div>
-                  <span class="copy-label">Nội dung chuyển khoản (Bắt buộc)</span>
-                  <strong id="qr-add-info" class="mono-text text-error">ACC00000</strong>
-                </div>
-                <button type="button" class="copy-btn" data-copy-target="qr-add-info" data-copy-label="Nội dung chuyển khoản">
-                  <svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg>
-                  <span>Copy</span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <div id="checkout-qr-card"></div>
 
           <a id="payos-checkout-link" class="btn btn-primary btn-block" href="#" target="_blank" rel="noopener noreferrer" hidden>
             <span>Mở trang thanh toán payOS</span>
@@ -1338,7 +1472,7 @@
     title="Chat Telegram hỗ trợ (@Acc2Hand)"
     aria-label="Chat Telegram hỗ trợ"
   >
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
       <path d="M21.9 4.4 18.7 19.5c-.2 1.1-.9 1.4-1.8.9l-5-3.7-2.4 2.3c-.3.3-.5.5-1 .5l.4-5.1 9.2-8.3c.4-.4-.1-.6-.6-.2L6.1 13.1 1.2 11.6c-1.1-.3-1.1-1.1.2-1.6L20.5 2.7c.9-.3 1.7.2 1.4 1.7Z" />
     </svg>
   </a>
@@ -1352,7 +1486,7 @@
     title="Chat Zalo hỗ trợ"
     aria-label="Chat Zalo hỗ trợ"
   >
-    <svg viewBox="0 0 48 48" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <svg viewBox="0 0 48 48" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <path d="M24 4C12.4 4 3 12.6 3 23.2c0 6.1 3.1 11.5 8 15.1-.3 2.3-1.4 5.1-1.5 5.3-.2.4.1.9.5.9.2 0 .4 0 .6-.1 2.9-1.1 6.3-2.9 8.1-4 1.7.4 3.5.6 5.3.6 11.6 0 21-8.6 21-19.2S35.6 4 24 4Z" fill="#ffffff" fill-opacity="0.18"/>
       <text x="24" y="28" text-anchor="middle" fill="#ffffff" font-family="'Be Vietnam Pro', sans-serif" font-weight="800" font-size="15" letter-spacing="-0.4">Zalo</text>
     </svg>

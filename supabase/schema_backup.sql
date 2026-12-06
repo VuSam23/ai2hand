@@ -29,6 +29,41 @@ ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS manual_stocks jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS warranty text NOT NULL DEFAULT 'Bảo hành 1 đổi 1 trọn kỳ';
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS fulfillment_type text NOT NULL DEFAULT 'local_stock';
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS provider_config jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS ui_template text NOT NULL DEFAULT 'instant_card';
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS provider_code text NULL;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS external_service_id text NULL;
+
+ALTER TABLE public.products
+  DROP CONSTRAINT IF EXISTS products_fulfillment_type_check;
+ALTER TABLE public.products
+  ADD CONSTRAINT products_fulfillment_type_check
+  CHECK (fulfillment_type IN ('local_stock', 'external_api'));
+
+ALTER TABLE public.products
+  DROP CONSTRAINT IF EXISTS products_ui_template_check;
+ALTER TABLE public.products
+  ADD CONSTRAINT products_ui_template_check
+  CHECK (ui_template IN ('instant_card', 'otp_session', 'form_input'));
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_provider_service
+  ON public.products (provider_code, external_service_id)
+  WHERE provider_code IS NOT NULL AND external_service_id IS NOT NULL;
+
+UPDATE public.products
+SET ui_template = 'otp_session',
+    provider_code = COALESCE(NULLIF(provider_code, ''), NULLIF(provider_config ->> 'provider', ''), 'hupsms'),
+    external_service_id = COALESCE(NULLIF(external_service_id, ''), NULLIF(provider_config ->> 'serviceId', ''))
+WHERE fulfillment_type = 'external_api'
+  AND provider_config ->> 'category' = 'otp';
 
 CREATE TABLE IF NOT EXISTS public.inventory_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -47,7 +82,7 @@ CREATE INDEX IF NOT EXISTS idx_inventory_keys_avail
 CREATE TABLE IF NOT EXISTS public.orders (
   order_code text PRIMARY KEY,
   user_id uuid NULL,
-  product_id text NOT NULL REFERENCES public.products(id) ON DELETE RESTRICT,
+  product_id text NULL REFERENCES public.products(id) ON DELETE RESTRICT,
   product_name text NOT NULL,
   quantity integer NOT NULL DEFAULT 1,
   duration text DEFAULT '1 Tháng',
@@ -71,12 +106,46 @@ ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS payos_order_code bigint UNIQUE;
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS is_manual boolean NOT NULL DEFAULT false;
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS provider_order_id text NULL;
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS raw_provider_response jsonb NULL;
+
+ALTER TABLE public.orders
+  ALTER COLUMN product_id DROP NOT NULL;
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS order_type text NOT NULL DEFAULT 'product';
+ALTER TABLE public.orders
+  DROP CONSTRAINT IF EXISTS orders_order_type_check;
+ALTER TABLE public.orders
+  ADD CONSTRAINT orders_order_type_check
+  CHECK (order_type IN ('product', 'wallet_topup'));
 
 ALTER TABLE public.orders
   DROP CONSTRAINT IF EXISTS orders_status_check;
 ALTER TABLE public.orders
   ADD CONSTRAINT orders_status_check
-  CHECK (status IN ('pending', 'paid', 'pending_manual', 'cancelled', 'failed'));
+  CHECK (status IN ('pending', 'processing', 'paid', 'pending_manual', 'cancelled', 'failed'));
+
+CREATE TABLE IF NOT EXISTS public.user_wallets (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  balance bigint NOT NULL DEFAULT 0 CHECK (balance >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.wallet_transactions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  type text NOT NULL CHECK (type IN ('topup', 'purchase', 'refund')),
+  amount bigint NOT NULL,
+  balance_after bigint NOT NULL,
+  reference_id text NOT NULL,
+  note text NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_unique_ref
+  ON public.wallet_transactions (reference_id, type);
 
 CREATE INDEX IF NOT EXISTS idx_orders_user_id
   ON public.orders (user_id);
@@ -295,6 +364,71 @@ $$;
 REVOKE ALL ON FUNCTION public.fulfill_manual_order(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fulfill_manual_order(text) TO service_role;
 
+-- 2.5. Điều chỉnh số dư ví nguyên tử & ghi nhận giao dịch chống cộng/hoàn tiền đúp
+CREATE OR REPLACE FUNCTION public.adjust_wallet_balance(
+  p_user_id uuid,
+  p_delta bigint,
+  p_type text,
+  p_ref text,
+  p_note text DEFAULT NULL
+)
+RETURNS bigint
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_balance bigint;
+  v_next    bigint;
+BEGIN
+  IF p_user_id IS NULL THEN
+    RAISE EXCEPTION 'Thiếu p_user_id ví người dùng';
+  END IF;
+  IF p_type NOT IN ('topup', 'purchase', 'refund') THEN
+    RAISE EXCEPTION 'Loại giao dịch ví không hợp lệ: %', p_type;
+  END IF;
+  IF LENGTH(TRIM(COALESCE(p_ref, ''))) = 0 THEN
+    RAISE EXCEPTION 'Thiếu mã tham chiếu reference_id';
+  END IF;
+  IF p_delta = 0 THEN
+    RAISE EXCEPTION 'Số tiền biến động phải khác 0';
+  END IF;
+  IF p_type IN ('topup', 'refund') AND p_delta <= 0 THEN
+    RAISE EXCEPTION 'Giao dịch % phải có p_delta > 0', p_type;
+  END IF;
+  IF p_type = 'purchase' AND p_delta >= 0 THEN
+    RAISE EXCEPTION 'Giao dịch purchase phải có p_delta < 0';
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance)
+  VALUES (p_user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance INTO v_balance
+  FROM public.user_wallets
+  WHERE user_id = p_user_id
+  FOR UPDATE;
+
+  v_next := v_balance + p_delta;
+  IF v_next < 0 THEN
+    RAISE EXCEPTION 'Số dư ví không đủ (hiện có %đ)', v_balance;
+  END IF;
+
+  INSERT INTO public.wallet_transactions (user_id, type, amount, balance_after, reference_id, note)
+  VALUES (p_user_id, p_type, p_delta, v_next, TRIM(p_ref), p_note);
+
+  UPDATE public.user_wallets
+  SET balance = v_next,
+      updated_at = now()
+  WHERE user_id = p_user_id;
+
+  RETURN v_next;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.adjust_wallet_balance(uuid, bigint, text, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.adjust_wallet_balance(uuid, bigint, text, text, text) TO service_role;
+
 -- -----------------------------------------------------------------------------
 -- 3. ROW LEVEL SECURITY (RLS)
 -- -----------------------------------------------------------------------------
@@ -343,3 +477,27 @@ CREATE POLICY "Allow anon read active promo_codes"
   FOR SELECT
   TO anon
   USING (is_active = true);
+
+-- 3.5. user_wallets: chỉ user đọc ví của chính mình, cấm hoàn toàn ghi từ client
+ALTER TABLE public.user_wallets ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow user read own wallet" ON public.user_wallets;
+REVOKE ALL ON public.user_wallets FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.user_wallets TO authenticated;
+
+CREATE POLICY "Allow user read own wallet"
+  ON public.user_wallets
+  FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);
+
+-- 3.6. wallet_transactions: chỉ user đọc lịch sử của chính mình, cấm ghi từ client
+ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow user read own wallet_transactions" ON public.wallet_transactions;
+REVOKE ALL ON public.wallet_transactions FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.wallet_transactions TO authenticated;
+
+CREATE POLICY "Allow user read own wallet_transactions"
+  ON public.wallet_transactions
+  FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);

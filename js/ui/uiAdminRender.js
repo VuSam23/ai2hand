@@ -6,8 +6,9 @@ import { getAdminSession } from '../services/adminApi.js';
 import { normalizeDurationLabel } from '../services/supabaseMappers.js';
 import { formatVnd, escapeHtml } from './uiCommon.js';
 import { renderAdminStats } from './uiAdminStats.js';
+import { renderAdminApiProducts } from './uiAdminProviders.js';
 
-const ADMIN_TABS = ['stats', 'products', 'inventory', 'orders'];
+const ADMIN_TABS = ['stats', 'products', 'inventory', 'providers', 'orders'];
 let activeAdminTab = 'stats';
 let cachedAdminOrders = [];
 
@@ -161,6 +162,7 @@ export function renderAdminView(products, orders = null, promos = null) {
     if (prevKeyProd && products.some((p) => p.id === prevKeyProd)) keysFilter.value = prevKeyProd;
   }
   syncImportPriceInput(products);
+  renderAdminApiProducts(products);
 
   const stockList = document.getElementById('admin-stock-list');
   if (stockList) {
@@ -188,6 +190,7 @@ export function renderAdminView(products, orders = null, promos = null) {
                       <button type="button" class="copy-btn" data-action="edit-variant-price" data-id="${escapeHtml(p.id)}" data-variant-key="${escapeHtml(key)}" data-price="${customPrice || p.price}">Sửa giá</button>
                       <button type="button" class="copy-btn" data-action="edit-manual-stock" data-id="${escapeHtml(p.id)}" data-variant-key="${escapeHtml(key)}" data-manual-stock="${manualQty}">Cấp thủ công</button>
                       <button type="button" class="copy-btn" data-action="quick-import" data-id="${escapeHtml(p.id)}" data-duration="${escapeHtml(dur)}" data-account-type="${escapeHtml(type)}">+ Nạp</button>
+                      <button type="button" class="copy-btn text-error" data-action="delete-variant" data-id="${escapeHtml(p.id)}" data-variant-key="${escapeHtml(key)}" data-qty="${qty}">Xóa</button>
                     </div>`;
                 })
                 .join('')

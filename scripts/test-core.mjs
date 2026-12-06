@@ -24,6 +24,7 @@ const mappers = await import('../js/services/supabaseMappers.js');
 const promoApi = await import('../js/services/promoApi.js');
 const uiStore = await import('../js/ui/uiStore.js');
 const prebuiltGuide = await import('../js/ui/uiPrebuiltGuide.js');
+const otpApi = await import('../js/services/otpApi.js');
 
 test('1. RBAC: isAdminLoggedIn() chi true voi admin@gmail.com va false voi khach/demo', async () => {
   adminApi.adminLogout();
@@ -263,4 +264,64 @@ test('5. Bien the ton kho, Cap thu cong, Promo va Cheapest Variant', () => {
     prebuiltGuide.maskCredentialText('Đã kích hoạt chính chủ qua Email'),
     'Đã kích hoạt chính chủ qua Email'
   );
+
+  const extProd = mappers.normalizeProduct({
+    id: 'proxy-xoay-vip-ngay-66',
+    name: 'Proxy Xoay VIP 1 Ngày (HupSMS)',
+    price: 15000,
+    is_active: true,
+    fulfillment_type: 'external_api',
+    variant_prices: { '1 Ngày|TK cấp sẵn': 15000 },
+    manual_stocks: { '1 Ngày|TK cấp sẵn': 99 },
+  });
+  assert.equal(extProd.fulfillmentType, 'external_api');
+  assert.equal(mappers.getVariantStock(extProd, '1 Ngày', 'TK cấp sẵn'), 99);
+  assert.equal(mappers.isVariantManual(extProd, '1 Ngày', 'TK cấp sẵn'), false);
+
+  const pendingOtpOrder = mappers.normalizeOrder({
+    order_code: 'ACCOTP01',
+    product_name: 'Thuê OTP Facebook',
+    amount: 5000,
+    status: 'paid',
+    provider_order_id: 'HUP123',
+    delivered_credential: 'SĐT: 0987654321 (Đang chờ mã OTP...)',
+    raw_provider_response: { data: { orderId: 'HUP123', phone: '0987654321', expiration: Math.floor(Date.now() / 1000) + 600 } },
+  });
+  const otpPendingState = otpApi.parseOtpOrderState(pendingOtpOrder);
+  assert.equal(otpPendingState.isOtp, true);
+  assert.equal(otpPendingState.phone, '0987654321');
+  assert.equal(otpPendingState.isPending, true);
+
+  const doneOtpOrder = mappers.normalizeOrder({
+    order_code: 'ACCOTP02',
+    status: 'paid',
+    provider_order_id: 'HUP124',
+    delivered_credential: 'SĐT: 0987654321 | Mã OTP: 482910 | Nội dung: Ma xac minh la 482910',
+    raw_provider_response: { data: { status: 'success', phone: '0987654321', otp: '482910', smsContent: 'Ma xac minh la 482910' } },
+  });
+  const otpDoneState = otpApi.parseOtpOrderState(doneOtpOrder);
+  assert.equal(otpDoneState.otp, '482910');
+  assert.equal(otpDoneState.isPending, false);
+
+  const otpProd = mappers.normalizeProduct({
+    id: 'otp-facebook-1',
+    name: 'OTP Facebook',
+    price: 5000,
+    fulfillment_type: 'external_api',
+    provider_config: { provider: 'hupsms', category: 'otp', serviceId: 1, server: 2, cost_price: 2000 },
+  });
+  assert.equal(otpApi.isOtpProduct(otpProd), true);
+  assert.equal(otpApi.isOtpProduct(prod), false);
+
+  const topupOrder = mappers.normalizeOrder({
+    order_code: 'ACCTOPUP1',
+    product_id: null,
+    product_name: 'Nạp tiền vào ví (50.000đ)',
+    amount: 50000,
+    order_type: 'wallet_topup',
+    status: 'paid',
+    delivered_credential: 'Đã nạp 50.000đ vào ví',
+  });
+  assert.equal(topupOrder.orderType, 'wallet_topup');
+  assert.equal(topupOrder.totalAmount, 50000);
 });

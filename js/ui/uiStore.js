@@ -1,26 +1,14 @@
 /**
  * js/ui/uiStore.js — Render Trang chủ (#view-home) & Chi tiết sản phẩm (#view-product-detail)
  */
-import { CATEGORIES, DURATION_VARIANTS, ACCOUNT_TYPES } from '../config/config.js';
+import { DURATION_VARIANTS, ACCOUNT_TYPES } from '../config/config.js';
 import { getVariantStock, getVariantPrice, isVariantManual } from '../services/supabaseApi.js';
 import { formatVnd, escapeHtml } from './uiCommon.js';
 import { renderSaleDescriptionHtml } from './uiPrebuiltGuide.js';
 import { renderEmblemHtml, renderCardCoverHtml, renderDetailMediaHtml, getProductDurations, calcVariantStrikePrice, getCheapestVariant } from './uiStoreVariants.js';
 
 export { getProductDurations, calcVariantStrikePrice, getCheapestVariant };
-
-export function renderCategories(activeCategory, allProducts = []) {
-  const container = document.getElementById('category-filters');
-  if (!container) return;
-  container.innerHTML = CATEGORIES.map((cat) => {
-    const count = cat === 'Tất cả' ? allProducts.length : allProducts.filter((p) => p.category === cat).length;
-    return `
-      <button type="button" class="filter-chip ${cat === activeCategory ? 'is-active' : ''}" data-category="${escapeHtml(cat)}" role="tab" aria-selected="${cat === activeCategory}">
-        <span>${escapeHtml(cat)}</span>
-        <span class="result-count-pill">${count}</span>
-      </button>`;
-  }).join('');
-}
+export { renderCategories } from './uiStoreFilters.js';
 
 export function renderProductDetail(product, selectedVariantIndex = 0, selectedTypeId = 'private') {
   if (!product) return;

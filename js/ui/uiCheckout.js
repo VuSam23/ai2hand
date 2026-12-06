@@ -6,7 +6,10 @@ import { validatePromoCode } from '../services/promoApi.js';
 import {
   createOrder, confirmPaymentAndDeliver, fetchProducts, fetchOwnOrderByCode, pollOrderStatus, stopOrderPolling,
 } from '../services/supabaseApi.js';
-import { showToast, copyText } from './uiCommon.js';
+import { fetchWalletBalance, purchaseWithWallet } from '../services/walletApi.js';
+import { syncWalletUi } from './uiWallet.js';
+import { showToast, formatVnd } from './uiCommon.js';
+import { bindQrCopyDelegation } from './uiPaymentQr.js';
 import { bindDeliveredActionEvents } from './uiPrebuiltGuide.js';
 import {
   calculateCheckoutTotal, updateCheckoutPriceUi, openCheckoutModal, closeCheckoutModal, switchModalStep,
@@ -26,16 +29,16 @@ export function bindCheckoutEvents({ state, refreshCatalogUi, refreshAccountData
   });
   document.getElementById('qr-recreate-btn')?.addEventListener('click', () => {
     stopOrderPolling();
+    const isTopup = state.pendingOrder?.orderType === 'wallet_topup';
     state.pendingOrder = null;
+    if (isTopup) {
+      closeCheckoutModal();
+      return document.dispatchEvent(new CustomEvent('wallet:topup-open'));
+    }
     switchModalStep('form');
   });
 
-  const qrImg = document.getElementById('vietqr-img');
-  qrImg?.addEventListener('error', () => {
-    qrImg.hidden = true;
-    const fallback = document.getElementById('vietqr-fallback-msg');
-    if (fallback) fallback.hidden = false;
-  });
+  bindQrCopyDelegation(document.getElementById('checkout-qr-card'));
 
   const qtyInput = document.getElementById('checkout-qty');
   const adjustQty = (nextQty) => {
@@ -68,6 +71,7 @@ export function bindCheckoutEvents({ state, refreshCatalogUi, refreshAccountData
     const typeSelect = document.getElementById('checkout-account-type-select');
     if (e?.target?.id === 'checkout-duration-select') syncCheckoutAccountTypeOptions(state, dur, typeSelect?.value || '');
     const chosen = resolveCheckoutVariant(state.checkoutProduct, dur, typeSelect?.value || 'TK cấp sẵn');
+    if (state.checkoutVariant?.network) chosen.network = state.checkoutVariant.network;
     syncCheckoutVariantUi(state, chosen);
     if (state.activeVoucher) {
       try {
@@ -108,32 +112,47 @@ export function bindCheckoutEvents({ state, refreshCatalogUi, refreshAccountData
   const handleOrderPaid = async (completedOrder) => {
     state.products = await fetchProducts();
     refreshCatalogUi();
+    state.walletBalance = await fetchWalletBalance();
+    syncWalletUi(state);
     await refreshAccountData();
+    document.dispatchEvent(new CustomEvent('otp:orders-updated'));
     renderDeliveredStep(completedOrder);
     if (completedOrder.status === 'PENDING_MANUAL') {
       return showToast(`Đơn ${completedOrder.orderCode} đã thanh toán! Admin sẽ liên hệ qua Email/Zalo để cấp key.`, 'info');
     }
-    showToast(`Đơn ${completedOrder.orderCode} đã thanh toán thành công!`, 'success');
+    showToast(
+      completedOrder.orderType === 'wallet_topup'
+        ? `Nạp thành công ${completedOrder.totalAmount?.toLocaleString('vi-VN')}đ vào ví!`
+        : `Đơn ${completedOrder.orderCode} đã thanh toán thành công!`,
+      'success'
+    );
+  };
+
+  const getValidatedContact = () => {
+    const contact = document.getElementById('checkout-contact').value.trim();
+    const errorEl = document.getElementById('checkout-contact-error');
+    const isSharedFamily = state.checkoutVariant?.accountType === 'Dùng chung';
+    if (isSharedFamily && !CONTACT_REGEX.EMAIL.test(contact)) {
+      errorEl.textContent = 'Với gói Dùng chung, vui lòng nhập đúng địa chỉ Email / Gmail cần thêm vào nhóm Family.';
+      errorEl.hidden = false;
+      showToast('Vui lòng nhập địa chỉ Gmail hợp lệ để thêm vào Family.', 'error');
+      return null;
+    }
+    if (!CONTACT_REGEX.EMAIL.test(contact) && !CONTACT_REGEX.VN_PHONE.test(contact)) {
+      errorEl.textContent = 'Vui lòng nhập Email hợp lệ hoặc SĐT Zalo Việt Nam (10 số).';
+      errorEl.hidden = false;
+      showToast('Email hoặc SĐT Zalo chưa đúng định dạng.', 'error');
+      return null;
+    }
+    errorEl.hidden = true;
+    return contact;
   };
 
   document.getElementById('checkout-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!state.checkoutProduct) return;
-    const contact = document.getElementById('checkout-contact').value.trim();
-    const errorEl = document.getElementById('checkout-contact-error');
-    const isSharedFamily = state.checkoutVariant?.accountType === 'Dùng chung';
-
-    if (isSharedFamily && !CONTACT_REGEX.EMAIL.test(contact)) {
-      errorEl.textContent = 'Với gói Dùng chung, vui lòng nhập đúng địa chỉ Email / Gmail cần thêm vào nhóm Family.';
-      errorEl.hidden = false;
-      return showToast('Vui lòng nhập địa chỉ Gmail hợp lệ để thêm vào Family.', 'error');
-    }
-    if (!CONTACT_REGEX.EMAIL.test(contact) && !CONTACT_REGEX.VN_PHONE.test(contact)) {
-      errorEl.textContent = 'Vui lòng nhập Email hợp lệ hoặc SĐT Zalo Việt Nam (10 số).';
-      errorEl.hidden = false;
-      return showToast('Email hoặc SĐT Zalo chưa đúng định dạng.', 'error');
-    }
-    errorEl.hidden = true;
+    const contact = getValidatedContact();
+    if (!contact) return;
     const submitBtn = document.getElementById('checkout-create-btn');
     submitBtn.disabled = true;
     try {
@@ -145,6 +164,7 @@ export function bindCheckoutEvents({ state, refreshCatalogUi, refreshAccountData
         customUnitPrice: state.checkoutVariant?.price,
         customDuration: state.checkoutVariant?.label,
         accountType: state.checkoutVariant?.accountType,
+        network: state.checkoutVariant?.network || '',
         voucherCode: state.activeVoucher?.code || '',
       });
       renderVietQrStep(state.pendingOrder);
@@ -156,13 +176,46 @@ export function bindCheckoutEvents({ state, refreshCatalogUi, refreshAccountData
     }
   });
 
-  document.getElementById('checkout-qr-step')?.addEventListener('click', (e) => {
-    const copyBtn = e.target.closest('.copy-btn');
-    if (!copyBtn) return;
-    const label = copyBtn.dataset.copyLabel || 'Thông tin';
-    if (copyBtn.dataset.copyValue) return copyText(copyBtn.dataset.copyValue, label, copyBtn);
-    const targetEl = document.getElementById(copyBtn.dataset.copyTarget);
-    if (targetEl) copyText(targetEl.textContent.trim(), label, copyBtn);
+  document.getElementById('checkout-wallet-pay-btn')?.addEventListener('click', async () => {
+    if (!state.checkoutProduct) return;
+    const contact = getValidatedContact();
+    if (!contact) return;
+    const walletBtn = document.getElementById('checkout-wallet-pay-btn');
+    const createBtn = document.getElementById('checkout-create-btn');
+    const span = walletBtn?.querySelector('span');
+    const prev = span?.textContent || '';
+    if (walletBtn) walletBtn.disabled = true;
+    if (createBtn) createBtn.disabled = true;
+    if (span) span.textContent = 'Đang trừ ví & giao hàng...';
+    try {
+      const res = await purchaseWithWallet({
+        productId: state.checkoutProduct.id,
+        quantity: Number.parseInt(qtyInput?.value, 10) || 1,
+        contact,
+        customDuration: state.checkoutVariant?.label,
+        accountType: state.checkoutVariant?.accountType,
+        network: state.checkoutVariant?.network || '',
+        voucherCode: state.activeVoucher?.code || '',
+      });
+      if (typeof res.balance === 'number') { state.walletBalance = res.balance; syncWalletUi(state); }
+      await handleOrderPaid(res.order);
+    } catch (err) {
+      if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
+      showToast(err.message || 'Thanh toán ví thất bại.', 'error');
+    } finally {
+      if (span && span.textContent === 'Đang trừ ví & giao hàng...') span.textContent = prev;
+      if (walletBtn) walletBtn.disabled = false;
+      if (createBtn) createBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('checkout-topup-shortfall-btn')?.addEventListener('click', (e) => {
+    const need = Math.max(10000, Number(e.currentTarget.dataset.shortfall || 10000));
+    const name = state.checkoutProduct?.name || 'đơn hàng';
+    closeCheckoutModal();
+    document.dispatchEvent(new CustomEvent('wallet:topup-open', {
+      detail: { amount: need, reason: `Nạp thêm ${formatVnd(need)} để mua ${name} bằng Ví.` },
+    }));
   });
 
   document.getElementById('check-order-status-btn')?.addEventListener('click', async (e) => {

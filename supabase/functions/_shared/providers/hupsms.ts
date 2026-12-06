@@ -1,0 +1,226 @@
+import type {
+  AvailabilityResult,
+  CancelResult,
+  NormalizedService,
+  OrderStatusResult,
+  ProviderAdapter,
+  ProviderConfig,
+  PurchaseParams,
+  PurchaseResult,
+} from "./types.ts";
+
+const HUPSMS_BASE_URL = "https://hupsms.com/api/v1";
+
+const getApiKey = (): string => (Deno.env.get("HUPSMS_API_KEY") ?? "").trim();
+
+const redactSecret = (msg: unknown, secret: string): string => {
+  const text = String(msg ?? "");
+  return secret ? text.replaceAll(secret, "[REDACTED]") : text;
+};
+
+async function fetchHupsmsJson(
+  pathWithQuery: string,
+  apiKey: string,
+  timeoutMs = 10000
+): Promise<{ status: number; ok: boolean; rawText: string; json: Record<string, unknown> | null }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${HUPSMS_BASE_URL}${pathWithQuery}`, { method: "GET", signal: controller.signal });
+    const rawText = await res.text();
+    let json: Record<string, unknown> | null = null;
+    try {
+      const parsed = JSON.parse(rawText);
+      if (parsed && typeof parsed === "object") json = parsed as Record<string, unknown>;
+    } catch {
+      json = null;
+    }
+    return { status: res.status, ok: res.ok, rawText, json };
+  } catch (err) {
+    throw new Error(redactSecret(err, apiKey));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function mapServiceRows(rows: unknown, category: string): NormalizedService[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.map((item) => {
+    const s = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    return {
+      providerCode: "hupsms",
+      serviceId: String(s.id ?? s.serviceId ?? "").trim(),
+      name: String(s.name ?? s.serviceName ?? `Service ${s.id ?? ""}`).trim(),
+      category,
+      costPrice: Math.round(Number(s.price ?? 0)),
+      server: s.server !== undefined && s.server !== null ? String(s.server) : undefined,
+      raw: s,
+    };
+  }).filter((s) => s.serviceId !== "");
+}
+
+export const hupsmsAdapter: ProviderAdapter = {
+  code: "hupsms",
+
+  async fetchCatalog(): Promise<NormalizedService[]> {
+    const apiKey = getApiKey();
+    if (!apiKey) throw new Error("Hệ thống chưa cấu hình HUPSMS_API_KEY.");
+    const encKey = encodeURIComponent(apiKey);
+    const [otpRes, vipRes] = await Promise.allSettled([
+      fetchHupsmsJson(`/services?api_key=${encKey}`, apiKey, 10000),
+      fetchHupsmsJson(`/vip-proxy/services?api_key=${encKey}`, apiKey, 10000),
+    ]);
+    const list: NormalizedService[] = [];
+    if (otpRes.status === "fulfilled" && otpRes.value.ok && otpRes.value.json?.success !== false) {
+      list.push(...mapServiceRows(otpRes.value.json?.data, "otp"));
+    }
+    if (vipRes.status === "fulfilled" && vipRes.value.ok && vipRes.value.json?.success !== false) {
+      list.push(...mapServiceRows(vipRes.value.json?.data, "vip-proxy"));
+    }
+    return list;
+  },
+
+  async checkAvailability(config: ProviderConfig, quantity = 1): Promise<AvailabilityResult> {
+    const apiKey = getApiKey();
+    if (!apiKey) return { available: false, reason: "Hệ thống chưa cấu hình HUPSMS_API_KEY." };
+    const category = String(config?.category || "otp").trim();
+    const serviceId = config?.serviceId;
+    if ((category !== "otp" && category !== "vip-proxy") || serviceId === undefined || serviceId === null || String(serviceId).trim() === "") {
+      return { available: false, reason: "Cấu hình dịch vụ đối tác không hợp lệ." };
+    }
+    const encKey = encodeURIComponent(apiKey);
+    const serverParam =
+      category === "otp" && config.server !== undefined && config.server !== null && String(config.server).trim() !== ""
+        ? `&server=${encodeURIComponent(String(config.server).trim())}`
+        : "";
+    const svcPath = category === "vip-proxy" ? `/vip-proxy/services?api_key=${encKey}` : `/services?api_key=${encKey}${serverParam}`;
+
+    try {
+      const [balRes, svcRes] = await Promise.all([
+        fetchHupsmsJson(`/balance?api_key=${encKey}`, apiKey, 8000),
+        fetchHupsmsJson(svcPath, apiKey, 8000),
+      ]);
+      if (!balRes.ok || balRes.json?.success === false || !svcRes.ok || svcRes.json?.success === false) {
+        return { available: false, reason: "Dịch vụ đối tác hiện đang bảo trì, vui lòng thử lại sau." };
+      }
+      const balData = (balRes.json?.data && typeof balRes.json.data === "object" ? balRes.json.data : balRes.json) as Record<string, unknown>;
+      const balance = Number(balData?.balance ?? NaN);
+      const services = Array.isArray(svcRes.json?.data) ? (svcRes.json.data as Record<string, unknown>[]) : [];
+      const matched = services.find((s) => String(s.id ?? s.serviceId ?? "") === String(serviceId));
+      if (!matched) return { available: false, reason: "Dịch vụ này tạm hết số hoặc đã ngừng cung cấp." };
+
+      const currentCost = Math.round(Number(config.cost_price || matched.price || 0));
+      const neededBalance = currentCost * Math.max(1, Math.round(Number(quantity) || 1));
+      if (!Number.isFinite(balance) || balance < neededBalance) {
+        return { available: false, reason: "Dịch vụ tạm hết hạn mức, vui lòng quay lại sau.", currentCost };
+      }
+      return { available: true, currentCost };
+    } catch {
+      return { available: false, reason: "Không thể kết nối máy chủ đối tác, vui lòng thử lại sau." };
+    }
+  },
+
+  async createOrder(config: ProviderConfig, params: PurchaseParams = {}): Promise<PurchaseResult> {
+    const apiKey = getApiKey();
+    if (!apiKey) return { success: false, rawResponse: { error: "Missing HUPSMS_API_KEY" }, error: "Chưa cấu hình HUPSMS_API_KEY." };
+
+    const category = String(config?.category || "otp").trim();
+    const serviceId = config?.serviceId;
+    if (category !== "otp" || serviceId === undefined || serviceId === null || String(serviceId).trim() === "") {
+      return { success: false, rawResponse: { error: "Invalid OTP config", category, serviceId }, error: "Cấu hình OTP không hợp lệ." };
+    }
+
+    const encKey = encodeURIComponent(apiKey);
+    const net = String(params.network ?? config.network ?? "").trim();
+    const prefix = String(params.prefix ?? config.prefix ?? "").trim();
+    const netParam = net ? `&network=${encodeURIComponent(net)}` : "";
+    const prefixParam = prefix ? `&prefix=${encodeURIComponent(prefix)}` : "";
+    const rentPath = `/rent?api_key=${encKey}&serviceId=${encodeURIComponent(String(serviceId))}${netParam}${prefixParam}`;
+
+    try {
+      const res = await fetchHupsmsJson(rentPath, apiKey, 15000);
+      const rawResponse = res.json ?? { status: res.status, rawText: res.rawText.slice(0, 500) };
+
+      if (res.status === 500 || res.json?.code === "INTERNAL_ERROR") {
+        return {
+          success: false,
+          ambiguousError: true,
+          rawResponse,
+          error: String(res.json?.message || "HupSMS trả HTTP 500/INTERNAL_ERROR (tiền có thể đã trừ, tuyệt đối không retry)."),
+        };
+      }
+      if (!res.ok || res.json?.success === false || !res.json?.data) {
+        return {
+          success: false,
+          ambiguousError: false,
+          rawResponse,
+          error: String(res.json?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`),
+        };
+      }
+
+      const dataObj = res.json.data as Record<string, unknown>;
+      return {
+        success: true,
+        providerOrderId: String(dataObj.orderId ?? "").trim() || undefined,
+        credential: `SĐT: ${String(dataObj.phone ?? "").trim()} (Đang chờ mã OTP...)`,
+        rawResponse: res.json,
+      };
+    } catch (err) {
+      const safeErr = redactSecret(err, apiKey);
+      return { success: false, ambiguousError: false, rawResponse: { error: safeErr }, error: safeErr };
+    }
+  },
+
+  async checkOrderStatus(providerOrderId: string): Promise<OrderStatusResult> {
+    const apiKey = getApiKey();
+    if (!apiKey) return { ok: false, status: "pending", rawResponse: null, error: "Chưa cấu hình HUPSMS_API_KEY." };
+    const cleanId = String(providerOrderId || "").trim();
+    if (!cleanId) return { ok: false, status: "pending", rawResponse: null, error: "Thiếu mã đơn đối tác." };
+
+    try {
+      const res = await fetchHupsmsJson(`/check/${encodeURIComponent(cleanId)}?api_key=${encodeURIComponent(apiKey)}`, apiKey, 10000);
+      const rawResponse = res.json ?? { status: res.status, rawText: res.rawText.slice(0, 500) };
+      if (!res.ok || res.json?.success === false || !res.json?.data) {
+        return { ok: false, status: "pending", rawResponse, error: String(res.json?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`) };
+      }
+      const data = res.json.data as Record<string, unknown>;
+      const rawStatus = String(data.status || "pending").toLowerCase();
+      const status = rawStatus === "success" || rawStatus === "cancelled" || rawStatus === "expired" ? rawStatus : "pending";
+      return {
+        ok: true,
+        status,
+        phone: data.phone ? String(data.phone) : undefined,
+        otp: data.otp ? String(data.otp) : null,
+        smsContent: data.smsContent ? String(data.smsContent) : null,
+        expiration: (data.expiration as number | string | null) ?? null,
+        rawResponse: res.json,
+      };
+    } catch (err) {
+      return { ok: false, status: "pending", rawResponse: null, error: redactSecret(err, apiKey) };
+    }
+  },
+
+  async cancelOrder(providerOrderId: string): Promise<CancelResult> {
+    const apiKey = getApiKey();
+    if (!apiKey) return { success: false, rawResponse: null, error: "Chưa cấu hình HUPSMS_API_KEY." };
+    const cleanId = String(providerOrderId || "").trim();
+    if (!cleanId) return { success: false, rawResponse: null, error: "Thiếu mã đơn đối tác." };
+
+    try {
+      const res = await fetchHupsmsJson(`/cancel/${encodeURIComponent(cleanId)}?api_key=${encodeURIComponent(apiKey)}`, apiKey, 10000);
+      const rawResponse = res.json ?? { status: res.status, rawText: res.rawText.slice(0, 500) };
+      if (!res.ok || res.json?.success === false) {
+        return {
+          success: false,
+          code: res.json?.code ? String(res.json.code) : undefined,
+          error: String(res.json?.message || res.json?.code || res.rawText.slice(0, 200) || `HTTP ${res.status}`),
+          rawResponse,
+        };
+      }
+      const data = (res.json?.data && typeof res.json.data === "object" ? res.json.data : {}) as Record<string, unknown>;
+      return { success: true, refund: data.refund !== undefined ? Number(data.refund) : undefined, rawResponse: res.json };
+    } catch (err) {
+      return { success: false, rawResponse: null, error: redactSecret(err, apiKey) };
+    }
+  },
+};

@@ -1,11 +1,15 @@
 /**
  * js/services/adminManualApi.js — Tầng 2: Cấu hình cấp thủ công, đơn hàng, voucher & key lẻ qua admin-api
  */
-import { callAdminFunction, isAdminLoggedIn } from './adminApi.js';
+import { callAdminFunction, callAdminEndpoint, isAdminLoggedIn } from './adminApi.js';
 
 export async function adminUpdateManualStock(productId, variantKey, manualStock, price = 0) {
   const res = await callAdminFunction('update_manual_stock', { productId, variantKey, manualStock, price });
   return res.data;
+}
+
+export async function adminDeleteVariant(productId, variantKey) {
+  return callAdminFunction('delete_variant', { productId, variantKey });
 }
 
 export async function adminCompleteManualOrder(orderCode, credential) {
@@ -56,4 +60,8 @@ export async function adminTogglePromo(id, isActive) {
 
 export async function adminDeletePromo(id) {
   return callAdminFunction('delete_promo', { id });
+}
+
+export async function adminSyncProviderServices(payload) {
+  return callAdminEndpoint('sync-provider-services', payload, 25000);
 }

@@ -1,46 +1,39 @@
 import { fetchProducts, lookupOrders, getUserProfile } from './services/supabaseApi.js';
 import { captureTrafficSource } from './services/trafficSource.js';
 import { adminListOrders, adminListPromos, getAdminSession, isUserLoggedIn, isAdminLoggedIn } from './services/adminApi.js';
+import { fetchWalletBalance } from './services/walletApi.js';
+import { isOtpProduct } from './services/otpApi.js';
 import { showToast } from './ui/uiCommon.js';
-import { renderCategories, renderProductDetail, renderProductGrid, getCheapestVariant } from './ui/uiStore.js';
+import { renderProductDetail, renderProductGrid, getCheapestVariant } from './ui/uiStore.js';
+import { renderCategories, closeFilterDropdowns, syncFilterToolbarUi, bindStoreFilterEvents } from './ui/uiStoreFilters.js';
 import { openCheckoutModal, closeCheckoutModal, bindCheckoutEvents, handlePaymentReturnUrl } from './ui/uiCheckout.js';
-import {
-  syncAuthNavUi,
-  renderAccountView,
-} from './ui/uiAccount.js';
+import { syncAuthNavUi, renderAccountView } from './ui/uiAccount.js';
+import { syncWalletUi, bindWalletEvents, renderTopupView, stopTopupWatchers } from './ui/uiWallet.js';
+import { renderOtpView, bindOtpEvents } from './ui/uiOtp.js';
 import { renderAdminView, bindAdminEvents } from './ui/uiAdmin.js';
 import { bindAccountAndAdminEvents, handlePasswordRecoveryHash } from './ui/handlersAccount.js';
 
 const state = {
-  products: [],
-  userProfile: null,
-  orders: [],
-  activeCategory: 'Tất cả',
-  priceRange: 'all',
-  sortBy: 'default',
-  searchQuery: '',
-  activeView: 'home',
-  selectedProductId: null,
-  selectedVariantIndex: 0,
-  selectedAccountTypeId: 'private',
-  checkoutProduct: null,
-  checkoutVariant: null,
-  activeVoucher: null,
-  pendingOrder: null,
+  products: [], userProfile: null, orders: [], activeCategory: 'Tất cả', priceRange: 'all', sortBy: 'default',
+  searchQuery: '', activeView: 'home', selectedProductId: null, selectedVariantIndex: 0,
+  selectedAccountTypeId: 'private', checkoutProduct: null, checkoutVariant: null,
+  selectedOtpProductId: null, selectedOtpNetwork: '', walletBalance: 0, activeVoucher: null, pendingOrder: null,
 };
+
+const getStoreProducts = () =>
+  state.products.filter((p) => p.isActive === true && p.uiTemplate === 'instant_card' && !isOtpProduct(p));
 
 function matchPriceRange(price, range) {
   if (range === 'under_50') return price < 50000;
   if (range === '50_100') return price >= 50000 && price <= 100000;
   if (range === '100_200') return price > 100000 && price <= 200000;
-  if (range === 'above_200') return price > 200000;
-  return true;
+  return range === 'above_200' ? price > 200000 : true;
 }
 
 function getFilteredProducts() {
   const query = state.searchQuery.trim().toLowerCase();
   const displayPrice = (item) => getCheapestVariant(item).price || item.price;
-  const filtered = state.products.filter((item) => {
+  const filtered = getStoreProducts().filter((item) => {
     const matchCat = state.activeCategory === 'Tất cả' || item.category === state.activeCategory;
     const matchQ = !query || item.name.toLowerCase().includes(query) || item.category.toLowerCase().includes(query);
     return matchCat && matchQ && matchPriceRange(displayPrice(item), state.priceRange);
@@ -51,14 +44,14 @@ function getFilteredProducts() {
 }
 
 function refreshCatalogUi() {
-  renderCategories(state.activeCategory, state.products);
+  renderCategories(state.activeCategory, getStoreProducts());
+  syncFilterToolbarUi(state);
   renderProductGrid(getFilteredProducts());
+  if (state.activeView === 'otp') renderOtpView(state);
   if (isAdminLoggedIn()) renderAdminView(state.products);
   if (state.selectedProductId) {
     const detailProd = state.products.find((p) => p.id === state.selectedProductId);
-    if (detailProd) {
-      renderProductDetail(detailProd, state.selectedVariantIndex, state.selectedAccountTypeId);
-    }
+    if (detailProd) renderProductDetail(detailProd, state.selectedVariantIndex, state.selectedAccountTypeId);
   }
 }
 
@@ -67,35 +60,40 @@ function resetAllFilters() {
   state.priceRange = 'all';
   state.sortBy = 'default';
   state.searchQuery = '';
-  ['global-search', 'mobile-search'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
-  });
+  ['global-search', 'mobile-search'].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ''; });
   const sortSelect = document.getElementById('catalog-sort');
-  const allPriceRadio = document.querySelector('input[name="price_filter"][value="all"]');
   if (sortSelect) sortSelect.value = 'default';
-  if (allPriceRadio) allPriceRadio.checked = true;
+  closeFilterDropdowns();
   refreshCatalogUi();
 }
 
-async function refreshAccountData(defaultTab = 'overview') {
-  state.userProfile = await getUserProfile();
+async function refreshAccountData(defaultTab = 'orders') {
   const session = getAdminSession();
   const filterEmail = session && !session.isDemo ? session.email : '';
-  state.orders = await lookupOrders(filterEmail);
+  const [profile, orders, balance] = await Promise.all([
+    getUserProfile(),
+    lookupOrders(filterEmail),
+    fetchWalletBalance(),
+  ]);
+  state.userProfile = profile;
+  state.orders = orders;
+  state.walletBalance = balance;
+  syncWalletUi(state);
   renderAccountView(state.userProfile, state.orders, defaultTab);
 }
 
 function switchView(requestedView) {
   syncAuthNavUi();
+  syncWalletUi(state);
   let viewName = requestedView || 'home';
-  let accountTab = 'overview';
+  let accountTab = 'orders';
   if (viewName === 'my-orders') {
     viewName = 'account';
     accountTab = 'orders';
   }
 
-  if (viewName === 'account' && !isUserLoggedIn()) {
+  if ((viewName === 'account' || viewName === 'topup') && !isUserLoggedIn()) {
+    if (viewName === 'topup') showToast('Vui lòng đăng nhập để nạp tiền vào ví.', 'info');
     viewName = 'admin-login';
   } else if (viewName === 'admin') {
     if (!isUserLoggedIn()) {
@@ -108,18 +106,19 @@ function switchView(requestedView) {
   }
 
   state.activeView = viewName;
+  if (viewName !== 'topup') stopTopupWatchers();
   document.body.classList.toggle('is-detail-view', viewName === 'product-detail');
   document.querySelectorAll('.tab-view').forEach((sec) => {
     sec.hidden = sec.id !== `view-${viewName}`;
   });
-  const navHighlight =
-    viewName === 'product-detail' ? 'home' : viewName === 'admin-login' ? 'account' : requestedView === 'my-orders' ? 'my-orders' : viewName;
+  const activeTabs = viewName === 'product-detail' ? ['home'] : viewName === 'admin-login' ? ['account'] : viewName === 'account' ? ['account', 'my-orders'] : [viewName];
   document.querySelectorAll('[data-tab], [data-view]').forEach((btn) => {
-    const targetTab = btn.dataset.tab || btn.dataset.view;
-    btn.classList.toggle('is-active', targetTab === navHighlight);
+    btn.classList.toggle('is-active', activeTabs.includes(btn.dataset.tab || btn.dataset.view));
   });
 
   if (viewName === 'home') renderProductGrid(getFilteredProducts());
+  if (viewName === 'otp') renderOtpView(state);
+  if (viewName === 'topup') renderTopupView(state);
   if (viewName === 'account') refreshAccountData(accountTab);
   if (viewName === 'admin' && isAdminLoggedIn()) {
     renderAdminView(state.products);
@@ -178,10 +177,7 @@ function bindEvents() {
     const isOpen = sidebar.classList.toggle('is-open');
     ['header-filter-toggle', 'mobile-filter-toggle'].forEach((id) => {
       const btn = document.getElementById(id);
-      if (btn) {
-        btn.classList.toggle('is-active', isOpen);
-        btn.setAttribute('aria-expanded', String(isOpen));
-      }
+      if (btn) { btn.classList.toggle('is-active', isOpen); btn.setAttribute('aria-expanded', String(isOpen)); }
     });
     if (isOpen) sidebar.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -197,28 +193,12 @@ function bindEvents() {
       if (globalSearch && input !== globalSearch) globalSearch.value = state.searchQuery;
       if (mobileSearch && input !== mobileSearch) mobileSearch.value = state.searchQuery;
       if (state.activeView !== 'home') switchView('home');
+      syncFilterToolbarUi(state);
       renderProductGrid(getFilteredProducts());
     });
   });
 
-  document.getElementById('category-filters')?.addEventListener('click', (e) => {
-    const chip = e.target.closest('[data-category]');
-    if (!chip) return;
-    state.activeCategory = chip.dataset.category;
-    refreshCatalogUi();
-  });
-
-  document.getElementById('price-filters')?.addEventListener('change', (e) => {
-    if (e.target.name === 'price_filter') {
-      state.priceRange = e.target.value;
-      renderProductGrid(getFilteredProducts());
-    }
-  });
-
-  document.getElementById('catalog-sort')?.addEventListener('change', (e) => {
-    state.sortBy = e.target.value;
-    renderProductGrid(getFilteredProducts());
-  });
+  bindStoreFilterEvents({ state, refreshCatalogUi, renderGrid: () => renderProductGrid(getFilteredProducts()), resetAllFilters });
 
   document.getElementById('product-grid')?.addEventListener('click', (e) => {
     if (e.target.closest('[data-action="reset-filters"]')) return resetAllFilters();
@@ -226,43 +206,32 @@ function bindEvents() {
     if (buyBtn) {
       e.stopPropagation();
       const { id, variantLabel, accountType, variantPrice, variantStock } = buyBtn.dataset;
-      return startCheckout(
-        id,
-        variantLabel
-          ? { label: variantLabel, accountType, price: Number(variantPrice) || 0, stock: Number(variantStock) || 0 }
-          : null
-      );
+      return startCheckout(id, variantLabel ? { label: variantLabel, accountType, price: Number(variantPrice) || 0, stock: Number(variantStock) || 0 } : null);
     }
     const card = e.target.closest('.product-card');
     if (card?.dataset.productId) openProductDetail(card.dataset.productId);
   });
 
+  const reRenderDetail = () => {
+    const prod = state.products.find((p) => p.id === state.selectedProductId);
+    if (prod) renderProductDetail(prod, state.selectedVariantIndex, state.selectedAccountTypeId);
+  };
   document.getElementById('detail-duration-options')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-variant-index]');
     if (!btn || btn.disabled || btn.classList.contains('is-disabled') || !state.selectedProductId) return;
     state.selectedVariantIndex = Number(btn.dataset.variantIndex) || 0;
-    const prod = state.products.find((p) => p.id === state.selectedProductId);
-    if (prod) renderProductDetail(prod, state.selectedVariantIndex, state.selectedAccountTypeId);
+    reRenderDetail();
   });
-
   document.getElementById('detail-account-types')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-type-id]');
     if (!btn || btn.disabled || btn.classList.contains('is-disabled') || !state.selectedProductId) return;
     state.selectedAccountTypeId = btn.dataset.typeId;
-    const prod = state.products.find((p) => p.id === state.selectedProductId);
-    if (prod) renderProductDetail(prod, state.selectedVariantIndex, state.selectedAccountTypeId);
+    reRenderDetail();
   });
-
   document.getElementById('hero-buy-btn')?.addEventListener('click', (e) => {
-    const { productId, variantPrice, variantLabel, accountType, variantStock } =
-      e.currentTarget.dataset;
+    const { productId, variantPrice, variantLabel, accountType, variantStock } = e.currentTarget.dataset;
     if (productId) {
-      startCheckout(productId, {
-        price: Number(variantPrice) || 0,
-        label: variantLabel || '',
-        accountType: accountType || '',
-        stock: variantStock !== undefined ? Number(variantStock) : undefined,
-      });
+      startCheckout(productId, { price: Number(variantPrice) || 0, label: variantLabel || '', accountType: accountType || '', stock: variantStock !== undefined ? Number(variantStock) : undefined });
     }
   });
 
@@ -271,22 +240,42 @@ function bindEvents() {
   bindAdminEvents({ state, refreshCatalogUi, refreshAccountData });
 }
 
+function initWalletUI() {
+  try { syncWalletUi(state); bindWalletEvents({ state, refreshAccountData, switchView }); } catch (err) { console.warn('[initWalletUI]', err); }
+}
+
+function initOtpUI() {
+  try { bindOtpEvents({ state, switchView }); if (state.activeView === 'otp') renderOtpView(state); } catch (err) { console.warn('[initOtpUI]', err); }
+}
+
+async function loadProducts() {
+  try {
+    state.products = await fetchProducts();
+    refreshCatalogUi();
+  } catch (err) {
+    const countEl = document.getElementById('catalog-count');
+    const grid = document.getElementById('product-grid');
+    if (countEl) countEl.textContent = 'Lỗi tải dữ liệu';
+    if (grid) grid.innerHTML = '<div class="empty-state"><p>Không thể tải danh sách sản phẩm. Vui lòng tải lại trang.</p></div>';
+    showToast(err?.message || 'Không thể tải dữ liệu cửa hàng.', 'error');
+  }
+}
+
 async function initApp() {
   captureTrafficSource();
   syncAuthNavUi();
   bindEvents();
+  initWalletUI();
+  initOtpUI();
+  await loadProducts();
   try {
-    state.products = await fetchProducts();
-    refreshCatalogUi();
     if (isUserLoggedIn()) await refreshAccountData();
     const hash = window.location.hash.replace(/^#/, '');
-    if (hash === 'admin' || hash === 'admin-login' || hash === 'account') {
-      switchView(hash);
-    }
+    if (hash === 'admin' || hash === 'admin-login' || hash === 'account' || hash === 'otp' || hash === 'topup') switchView(hash);
     await handlePaymentReturnUrl({ switchView, refreshAccountData });
     handlePasswordRecoveryHash();
-  } catch {
-    showToast('Không thể tải dữ liệu cửa hàng.', 'error');
+  } catch (err) {
+    console.warn('[initApp auth/route]', err);
   }
 }
 
