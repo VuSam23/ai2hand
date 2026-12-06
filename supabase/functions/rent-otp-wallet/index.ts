@@ -24,8 +24,11 @@ function generateOrderCode(): string {
   return `OTP${suffix}`;
 }
 
+const isDealerBalanceOrAuthText = (msg: unknown): boolean =>
+  /(balance|không\s*đủ\s*tiền|số\s*dư|hạn\s*mức|insufficient|unauthorized|forbidden|api[\s_-]*key|invalid\s*key|bảo\s*trì)/i.test(String(msg ?? ""));
+
 const isOutOfStockErrorText = (msg: unknown): boolean =>
-  /(hết\s*số|hết\s*sim|ngừng\s*cung\s*cấp|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
+  /(hết\s*số|hết\s*sim|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
 
 async function markProductOutOfStock(svcHeaders: Record<string, string>, productId: string): Promise<string> {
   const until = new Date(Date.now() + 10 * 60 * 1000).toISOString();
@@ -96,8 +99,10 @@ serve(async (req) => {
     const unitPrice = resolveOtpUnitPrice(product);
     if (unitPrice < 1000) return jsonRes({ ok: false, error: "Dịch vụ chưa cấu hình giá bán hợp lệ." }, 400);
 
+    const resolvedServiceId = baseCfg.serviceId ?? product.external_service_id;
     const cfg = {
       ...baseCfg,
+      ...(resolvedServiceId !== undefined && resolvedServiceId !== null && String(resolvedServiceId).trim() !== "" ? { serviceId: resolvedServiceId } : {}),
       ...(network ? { network } : {}),
       ...(prefix ? { prefix } : {}),
     };
@@ -105,14 +110,20 @@ serve(async (req) => {
 
     const avail = await adapter.checkAvailability(cfg, 1);
     if (!avail.available) {
-      const isOos = !reRentDigits && Boolean(avail.outOfStock || isOutOfStockErrorText(avail.reason));
+      console.error("[rent-otp-wallet] HupSMS raw response (availability):", JSON.stringify({ productId: product.id, serviceId: cfg.serviceId, reason: avail.reason, outOfStock: avail.outOfStock }));
+      const dealerErr = isDealerBalanceOrAuthText(avail.reason);
+      const isOos = !reRentDigits && !dealerErr && Boolean(avail.outOfStock || isOutOfStockErrorText(avail.reason));
       const outOfStockUntil = isOos ? await markProductOutOfStock(svcHeaders, String(product.id)) : undefined;
+      const errMsg = dealerErr
+        ? "Hệ thống đối tác đang bảo trì hoặc tạm gián đoạn cấp số, vui lòng thử lại sau ít phút."
+        : (avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau.");
       return jsonRes(
         {
           ok: false,
-          ...(isOos ? { outOfStock: true, outOfStockUntil } : {}),
-          message: avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau.",
-          error: avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau.",
+          outOfStock: isOos,
+          ...(isOos ? { outOfStockUntil } : {}),
+          message: errMsg,
+          error: errMsg,
         },
         400
       );
@@ -178,6 +189,7 @@ serve(async (req) => {
     }
 
     if (!buyRes.ambiguousError) {
+      console.error("[rent-otp-wallet] HupSMS raw response:", JSON.stringify({ productId: product.id, serviceId: cfg.serviceId, network, rawResponse: buyRes.rawResponse, error: buyRes.error }));
       const refund = await adjustWalletBalance(SUPABASE_URL, svcHeaders, {
         userId: user.id,
         delta: unitPrice,
@@ -185,9 +197,12 @@ serve(async (req) => {
         ref: orderCode,
         note: `Hoàn tiền thuê OTP lỗi (#${orderCode})`,
       });
-      const isOos = !reRentDigits && Boolean(buyRes.outOfStock || isOutOfStockErrorText(buyRes.error));
+      const dealerErr = isDealerBalanceOrAuthText(buyRes.error) || isDealerBalanceOrAuthText(JSON.stringify(buyRes.rawResponse ?? ""));
+      const isOos = !reRentDigits && !dealerErr && Boolean(buyRes.outOfStock || isOutOfStockErrorText(buyRes.error));
       const outOfStockUntil = isOos ? await markProductOutOfStock(svcHeaders, String(product.id)) : undefined;
-      const errMsg = isOos
+      const errMsg = dealerErr
+        ? "Hệ thống đối tác đang bảo trì hoặc tạm gián đoạn cấp số, vui lòng thử lại sau ít phút (đã hoàn tiền ví)."
+        : isOos
         ? "Dịch vụ này tạm hết số, vui lòng chọn server khác (hệ thống đã hoàn tiền vào ví)."
         : (buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.");
       return jsonRes(
@@ -195,7 +210,8 @@ serve(async (req) => {
           ok: false,
           refunded: refund.ok,
           balance: refund.ok ? refund.balance : deduct.balance,
-          ...(isOos ? { outOfStock: true, outOfStockUntil } : {}),
+          outOfStock: isOos,
+          ...(isOos ? { outOfStockUntil } : {}),
           message: errMsg,
           error: errMsg,
         },

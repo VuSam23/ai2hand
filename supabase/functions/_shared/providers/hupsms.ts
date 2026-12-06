@@ -54,6 +54,10 @@ function isOutOfStockText(msg: unknown): boolean {
   return /(hết\s*số|hết\s*sim|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
 }
 
+function isDealerAuthOrBalanceText(msg: unknown): boolean {
+  return /(balance|không\s*đủ\s*tiền|số\s*dư|hạn\s*mức|insufficient|unauthorized|forbidden|api[\s_-]*key|invalid\s*key|token|bảo\s*trì)/i.test(String(msg ?? ""));
+}
+
 function mapServiceRows(rows: unknown, category: string): NormalizedService[] {
   if (!Array.isArray(rows)) return [];
   return rows.map((item) => {
@@ -109,11 +113,7 @@ export const hupsmsAdapter: ProviderAdapter = {
       return { available: false, reason: "Cấu hình dịch vụ đối tác không hợp lệ." };
     }
     const encKey = encodeURIComponent(apiKey);
-    const serverParam =
-      category === "otp" && config.server !== undefined && config.server !== null && String(config.server).trim() !== ""
-        ? `&server=${encodeURIComponent(String(config.server).trim())}`
-        : "";
-    const svcPath = category === "vip-proxy" ? `/vip-proxy/services?api_key=${encKey}` : `/services?api_key=${encKey}${serverParam}`;
+    const svcPath = category === "vip-proxy" ? `/vip-proxy/services?api_key=${encKey}` : `/services?api_key=${encKey}`;
 
     try {
       const [balRes, svcRes] = await Promise.all([
@@ -121,24 +121,30 @@ export const hupsmsAdapter: ProviderAdapter = {
         fetchHupsmsJson(svcPath, apiKey, 8000),
       ]);
       if (!balRes.ok || balRes.json?.success === false || !svcRes.ok || svcRes.json?.success === false) {
-        return { available: false, reason: "Dịch vụ đối tác hiện đang bảo trì, vui lòng thử lại sau." };
+        console.error("[hupsms checkAvailability error]", JSON.stringify({ balStatus: balRes.status, balJson: balRes.json, svcStatus: svcRes.status, svcJson: svcRes.json }));
+        return { available: false, outOfStock: false, reason: "Hệ thống đối tác đang bảo trì hoặc tạm gián đoạn cấp số, vui lòng thử lại sau ít phút." };
       }
       const balData = (balRes.json?.data && typeof balRes.json.data === "object" ? balRes.json.data : balRes.json) as Record<string, unknown>;
       const balance = Number(balData?.balance ?? NaN);
       const services = Array.isArray(svcRes.json?.data) ? (svcRes.json.data as Record<string, unknown>[]) : [];
-      const matched = services.find((s) => String(s.id ?? s.serviceId ?? "") === String(serviceId));
-      if (!matched) return { available: false, outOfStock: true, reason: "Dịch vụ này tạm hết số hoặc đã ngừng cung cấp." };
+      const matched = services.find((s) => String(s.id ?? s.serviceId ?? "").trim() === String(serviceId).trim());
+      if (!matched) {
+        console.error("[hupsms checkAvailability] serviceId not matched:", String(serviceId), "totalServices:", services.length);
+        return { available: false, outOfStock: false, reason: "Dịch vụ tạm gián đoạn hoặc chưa đồng bộ với đối tác, vui lòng chọn server khác." };
+      }
       const stockCount = parseStockCountField(matched);
       if (stockCount === 0) return { available: false, outOfStock: true, reason: "Dịch vụ này tạm hết số, vui lòng chọn server khác." };
 
       const currentCost = Math.round(Number(config.cost_price || matched.price || 0));
       const neededBalance = currentCost * Math.max(1, Math.round(Number(quantity) || 1));
       if (!Number.isFinite(balance) || balance < neededBalance) {
-        return { available: false, reason: "Dịch vụ tạm hết hạn mức, vui lòng quay lại sau.", currentCost };
+        console.error("[hupsms checkAvailability] insufficient dealer balance:", { balance, neededBalance, serviceId });
+        return { available: false, outOfStock: false, reason: "Hệ thống đối tác đang bảo trì hoặc tạm gián đoạn cấp số, vui lòng thử lại sau ít phút.", currentCost };
       }
       return { available: true, currentCost };
-    } catch {
-      return { available: false, reason: "Không thể kết nối máy chủ đối tác, vui lòng thử lại sau." };
+    } catch (err) {
+      console.error("[hupsms checkAvailability exception]", redactSecret(err, apiKey));
+      return { available: false, outOfStock: false, reason: "Không thể kết nối máy chủ đối tác, vui lòng thử lại sau." };
     }
   },
 
@@ -153,13 +159,14 @@ export const hupsmsAdapter: ProviderAdapter = {
     }
 
     const encKey = encodeURIComponent(apiKey);
-    const net = String(params.network ?? config.network ?? "").trim();
+    const rawNet = String(params.network ?? config.network ?? "").trim();
+    const net = /^(ngẫu\s*nhiên|random|all)$/i.test(rawNet) ? "" : rawNet;
     const prefix = String(params.prefix ?? config.prefix ?? "").trim();
     const reRentPhone = normalizeVnPhone(params.reRentPhone || "");
     const netParam = net ? `&network=${encodeURIComponent(net)}` : "";
     const prefixParam = prefix ? `&prefix=${encodeURIComponent(prefix)}` : "";
     const phoneParam = reRentPhone ? `&phone=${encodeURIComponent(reRentPhone)}` : "";
-    const rentPath = `/rent?api_key=${encKey}&serviceId=${encodeURIComponent(String(serviceId))}${netParam}${prefixParam}${phoneParam}`;
+    const rentPath = `/rent?api_key=${encKey}&serviceId=${encodeURIComponent(String(serviceId).trim())}${netParam}${prefixParam}${phoneParam}`;
 
     try {
       const res = await fetchHupsmsJson(rentPath, apiKey, 15000);
@@ -173,26 +180,32 @@ export const hupsmsAdapter: ProviderAdapter = {
           error: String(res.json?.message || "HupSMS trả HTTP 500/INTERNAL_ERROR (tiền có thể đã trừ, tuyệt đối không retry)."),
         };
       }
-      if (!res.ok || res.json?.success === false || !res.json?.data) {
-        const rawErr = String(res.json?.message || res.json?.code || res.rawText.slice(0, 200) || `HTTP ${res.status}`);
-        const isOfflinePhone = Boolean(
-          reRentPhone && /offline|online|unavail|available|busy|in use|not found|khả dụng|trực tuyến|không hoạt động/i.test(rawErr)
-        );
-        if (isOfflinePhone) {
-          const msg = "Số điện thoại này hiện không còn trực tuyến để thuê lại.";
-          return { success: false, ambiguousError: false, rawResponse: { ok: false, message: msg, raw: rawResponse }, error: msg };
-        }
-        const outOfStock = !reRentPhone && (Number(res.json?.available) === 0 || isOutOfStockText(rawErr));
-        return { success: false, ambiguousError: false, outOfStock, rawResponse, error: rawErr };
+      const bodyObj = (res.json && typeof res.json === "object" ? res.json : {}) as Record<string, unknown>;
+      const dataObj = (bodyObj.data && typeof bodyObj.data === "object" ? bodyObj.data : bodyObj) as Record<string, unknown>;
+      const phoneVal = String(dataObj.phone ?? dataObj.phone_number ?? dataObj.number ?? dataObj.sdt ?? dataObj.mobile ?? "").trim();
+      const orderIdVal = String(dataObj.orderId ?? dataObj.order_id ?? dataObj.id ?? dataObj.request_id ?? "").trim();
+
+      if (res.ok && bodyObj.success !== false && (phoneVal || orderIdVal)) {
+        return {
+          success: true,
+          providerOrderId: orderIdVal || undefined,
+          credential: `SĐT: ${phoneVal || "Đang cấp"} (Đang chờ mã OTP...)`,
+          rawResponse: res.json ?? rawResponse,
+        };
       }
 
-      const dataObj = res.json.data as Record<string, unknown>;
-      return {
-        success: true,
-        providerOrderId: String(dataObj.orderId ?? "").trim() || undefined,
-        credential: `SĐT: ${String(dataObj.phone ?? "").trim()} (Đang chờ mã OTP...)`,
-        rawResponse: res.json,
-      };
+      const rawErr = String(bodyObj.message || bodyObj.error || bodyObj.code || res.rawText.slice(0, 200) || `HTTP ${res.status}`);
+      const isOfflinePhone = Boolean(
+        reRentPhone && /offline|online|unavail|available|busy|in use|not found|khả dụng|trực tuyến|không hoạt động/i.test(rawErr)
+      );
+      if (isOfflinePhone) {
+        const msg = "Số điện thoại này hiện không còn trực tuyến để thuê lại.";
+        return { success: false, ambiguousError: false, outOfStock: false, rawResponse: { ok: false, message: msg, raw: rawResponse }, error: msg };
+      }
+      const isDealerIssue = res.status === 401 || res.status === 403 || isDealerAuthOrBalanceText(rawErr);
+      const availVal = bodyObj.available ?? dataObj.available;
+      const outOfStock = !reRentPhone && !isDealerIssue && (availVal === 0 || String(availVal) === "0" || isOutOfStockText(rawErr));
+      return { success: false, ambiguousError: false, outOfStock, rawResponse, error: rawErr };
     } catch (err) {
       const safeErr = redactSecret(err, apiKey);
       return { success: false, ambiguousError: false, rawResponse: { error: safeErr }, error: safeErr };

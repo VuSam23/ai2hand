@@ -80,7 +80,7 @@ export function bindOtpEvents({ state, switchView }) {
     } catch (err) {
       if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
       const errMsg = String(err?.message || '');
-      const isOos = Boolean(err?.outOfStock) || (!reRentPhone && /(hết\s*số|ngừng\s*cung\s*cấp|out\s*of\s*stock|no\s*number)/i.test(errMsg));
+      const isOos = err?.outOfStock === true;
       if (isOos) {
         prod.outOfStockUntil = prod.out_of_stock_until = err?.outOfStockUntil || new Date(Date.now() + 10 * 60 * 1000).toISOString();
         invalidateOtpSortCache();
