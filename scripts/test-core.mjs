@@ -28,6 +28,7 @@ const otpApi = await import('../js/services/otpApi.js');
 const otpGrouping = await import('../js/services/otpGrouping.js');
 const otpRender = await import('../js/ui/uiOtpRender.js');
 const otpUi = await import('../js/ui/uiOtp.js');
+const versionWatcher = await import('../js/services/versionWatcher.js');
 
 test('1. RBAC: isAdminLoggedIn() chi true voi admin@gmail.com va false voi khach/demo', async () => {
   adminApi.adminLogout();
@@ -375,6 +376,8 @@ test('5. Bien the ton kho, Cap thu cong, Promo va Cheapest Variant', () => {
   } finally {
     globalThis.document = prevDoc;
   }
+  assert.equal(versionWatcher.extractAssetVersion('<link rel="stylesheet" href="./css/style.css?v=20261207p" />'), '20261207p');
+  assert.equal(versionWatcher.extractAssetVersion('<script type="module" src="./js/app.js?v=20261207q"></script>'), '20261207q');
 
   const topupOrder = mappers.normalizeOrder({
     order_code: 'ACCTOPUP1',

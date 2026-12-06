@@ -1,5 +1,6 @@
 import { fetchProducts, lookupOrders, getUserProfile } from './services/supabaseApi.js';
 import { captureTrafficSource } from './services/trafficSource.js';
+import { startAppVersionWatcher } from './services/versionWatcher.js';
 import { adminListOrders, adminListPromos, getAdminSession, isUserLoggedIn, isAdminLoggedIn } from './services/adminApi.js';
 import { fetchWalletBalance } from './services/walletApi.js';
 import { isOtpProduct } from './services/otpApi.js';
@@ -279,11 +280,7 @@ async function loadProducts() {
 }
 
 async function initApp() {
-  captureTrafficSource();
-  syncAuthNavUi();
-  bindEvents();
-  initWalletUI();
-  initOtpUI();
+  captureTrafficSource(); syncAuthNavUi(); bindEvents(); initWalletUI(); initOtpUI(); startAppVersionWatcher();
   await loadProducts();
   try {
     if (isUserLoggedIn()) await refreshAccountData();
