@@ -595,7 +595,7 @@
 }
 
 @media (min-width: 1024px) {
-  .account-layout { display: grid; grid-template-columns: 18rem 1fr; align-items: start; gap: 1.5rem; }
+  .account-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 1.25rem; }
 }
 
 /* 10. Desktop Product Grid (> 1024px) */

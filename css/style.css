@@ -183,7 +183,7 @@
 .info-list, .info-steps { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.875rem; color: var(--color-ink-muted); }
 
 /* VIEW 3, 3B, 4: LOOKUP, ACCOUNT & ADMIN */
-.panel-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 1.15rem; box-shadow: var(--shadow-sm); }
+.panel-card { min-width: 0; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 1.15rem; box-shadow: var(--shadow-sm); }
 .panel-header { margin-bottom: 1rem; }
 .lookup-form { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-bottom: 1.25rem; }
 .lookup-form .form-input { flex: 1 1 16rem; }
