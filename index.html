@@ -18,10 +18,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tokens.css?v=20261207h" />
-  <link rel="stylesheet" href="./css/components.css?v=20261207h" />
-  <link rel="stylesheet" href="./css/style.css?v=20261207h" />
-  <link rel="stylesheet" href="./css/mobile.css?v=20261207h" />
+  <link rel="stylesheet" href="./css/tokens.css?v=20261207i" />
+  <link rel="stylesheet" href="./css/components.css?v=20261207i" />
+  <link rel="stylesheet" href="./css/style.css?v=20261207i" />
+  <link rel="stylesheet" href="./css/mobile.css?v=20261207i" />
 </head>
 <body>
   <!-- SVG Sprite nhẹ -->
@@ -575,12 +575,12 @@
           </div>
           <div id="otp-filter-bar" class="otp-filter-bar" role="group" aria-label="Lọc và sắp xếp dịch vụ OTP">
             <button type="button" class="otp-filter-chip is-active" data-otp-sort="anchor" aria-pressed="true">👑 Phổ biến</button>
-            <button type="button" class="otp-filter-chip" data-otp-sort="cheapest" aria-pressed="false">💸 Rẻ nhất trước</button>
-            <button type="button" class="otp-filter-chip" id="otp-sms-only-toggle" data-otp-filter="sms-only" aria-pressed="false">💬 Chỉ SMS (Ẩn Call Only)</button>
-            <button type="button" class="otp-filter-chip" id="otp-in-stock-only-toggle" data-otp-filter="in-stock-only" aria-pressed="false">✅ Chỉ hiện còn số</button>
+            <button type="button" class="otp-filter-chip" data-otp-sort="cheapest" aria-pressed="false">💸 Rẻ nhất</button>
+            <button type="button" class="otp-filter-chip" id="otp-sms-only-toggle" data-otp-filter="sms-only" aria-pressed="false">💬 Chỉ SMS</button>
+            <button type="button" class="otp-filter-chip" id="otp-in-stock-only-toggle" data-otp-filter="in-stock-only" aria-pressed="false">✅ Còn số</button>
           </div>
           <div id="otp-service-list" class="otp-service-list" role="listbox" aria-label="Danh sách dịch vụ OTP"></div>
-          <div class="form-group" style="margin-top:0.85rem;">
+          <div class="form-group otp-network-group">
             <label>Chọn nhà mạng</label>
             <div id="otp-network-options" class="otp-network-grid">
               <button type="button" class="otp-net-chip is-active" data-network="">Ngẫu nhiên</button>
@@ -590,10 +590,10 @@
             </div>
           </div>
           <div id="otp-selected-summary" class="otp-selected-box" hidden></div>
-          <div class="form-group" style="margin-top:0.65rem;">
+          <div class="form-group otp-note-group">
             <input id="otp-new-note" type="text" maxlength="200" class="form-input otp-new-note-input" placeholder="Ghi chú gợi nhớ (không bắt buộc, VD: Acc Shopee 01)" autocomplete="off" />
           </div>
-          <button type="button" id="otp-rent-btn" class="btn btn-primary btn-block" style="margin-top:0.65rem;" disabled>
+          <button type="button" id="otp-rent-btn" class="btn btn-primary btn-block otp-rent-btn" disabled>
             <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
             <span>Thuê số ngay (Trừ ví)</span>
           </button>
@@ -1570,6 +1570,6 @@
   <script type="module" src="./js/ui/uiAdminStats.js"></script>
   <script type="module" src="./js/ui/uiAdminRender.js"></script>
   <script type="module" src="./js/ui/uiAdmin.js"></script>
-  <script type="module" src="./js/app.js?v=20261207h"></script>
+  <script type="module" src="./js/app.js?v=20261207i"></script>
 </body>
 </html>

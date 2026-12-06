@@ -772,6 +772,8 @@
 @media (min-width: 901px) {
   .topup-layout { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 1.25rem; }
   .otp-layout { grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 1.25rem; }
+  .otp-panel .section-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .otp-filter-chip { min-height: auto; }
 }
 
 /* 10. Desktop Product Grid (> 1024px) */
