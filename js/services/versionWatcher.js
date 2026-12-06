@@ -120,9 +120,10 @@ export function startAppVersionWatcher() {
   if (!currentVersion) currentVersion = extractAssetVersion(document);
   stopAppVersionWatcher();
   initDelayTimer = setTimeout(() => { checkForAppUpdate(); }, 15000);
-  pollIntervalTimer = setInterval(() => { checkForAppUpdate(); }, 45000);
+  pollIntervalTimer = setInterval(() => { checkForAppUpdate(); }, 60000);
   if (!hasVisibilityListener) {
     hasVisibilityListener = true;
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForAppUpdate(); });
   }
 }
+
