@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS public.orders (
   traffic_source text NOT NULL DEFAULT 'Direct',
   payos_order_code bigint UNIQUE,
   delivered_credential text NULL,
+  user_note text NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -110,6 +111,8 @@ ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS provider_order_id text NULL;
 ALTER TABLE public.orders
   ADD COLUMN IF NOT EXISTS raw_provider_response jsonb NULL;
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS user_note text NULL;
 
 ALTER TABLE public.orders
   ALTER COLUMN product_id DROP NOT NULL;
@@ -428,6 +431,39 @@ $$;
 
 REVOKE ALL ON FUNCTION public.adjust_wallet_balance(uuid, bigint, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.adjust_wallet_balance(uuid, bigint, text, text, text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.update_order_note(
+  p_order_id text,
+  p_note text
+)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_clean text := LEFT(TRIM(COALESCE(p_note, '')), 200);
+  v_updated text;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Vui lòng đăng nhập để lưu ghi chú.';
+  END IF;
+  UPDATE public.orders
+  SET user_note = NULLIF(v_clean, '')
+  WHERE order_code = TRIM(COALESCE(p_order_id, ''))
+    AND user_id = v_uid
+  RETURNING order_code INTO v_updated;
+
+  IF v_updated IS NULL THEN
+    RAISE EXCEPTION 'Không tìm thấy đơn hàng thuộc tài khoản của bạn.';
+  END IF;
+  RETURN v_clean;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_order_note(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_order_note(text, text) TO authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 3. ROW LEVEL SECURITY (RLS)

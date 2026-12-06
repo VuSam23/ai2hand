@@ -29,6 +29,7 @@ export interface PurchaseParams {
   quantity?: number;
   network?: string;
   prefix?: string;
+  reRentPhone?: string;
   expire?: number;
   contact?: string;
 }

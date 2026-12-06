@@ -527,10 +527,26 @@
             </div>
           </div>
           <div id="otp-selected-summary" class="otp-selected-box" hidden></div>
-          <button type="button" id="otp-rent-btn" class="btn btn-primary btn-block" style="margin-top:0.85rem;" disabled>
+          <div class="form-group" style="margin-top:0.65rem;">
+            <input id="otp-new-note" type="text" maxlength="200" class="form-input otp-new-note-input" placeholder="Ghi chú gợi nhớ (không bắt buộc, VD: Acc Shopee 01)" autocomplete="off" />
+          </div>
+          <button type="button" id="otp-rent-btn" class="btn btn-primary btn-block" style="margin-top:0.65rem;" disabled>
             <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
             <span>Thuê số ngay (Trừ ví)</span>
           </button>
+
+          <div class="otp-rerent-card">
+            <div class="otp-history-card-head">
+              <strong>Số Đã Thuê Theo Dịch Vụ</strong>
+              <button type="button" id="otp-manual-rerent-toggle" class="link-btn otp-manual-toggle-btn" aria-expanded="false">Nhập số tay</button>
+            </div>
+            <div id="otp-manual-rerent-wrap" class="otp-rerent-row" hidden>
+              <input id="otp-rerent-phone" type="tel" inputmode="numeric" class="form-input" placeholder="Nhập số điện thoại đã thuê trước đó..." autocomplete="off" />
+              <button type="button" id="otp-rerent-btn" class="btn btn-secondary">Thuê lại số này</button>
+            </div>
+            <div id="otp-history-service-tabs" class="otp-history-tabs" role="tablist" aria-label="Lọc số đã thuê theo dịch vụ"></div>
+            <div id="otp-rented-numbers-list" class="otp-rented-numbers-list"></div>
+          </div>
         </article>
 
         <article class="panel-card otp-panel">
@@ -543,6 +559,10 @@
               <span class="pulse-dot" aria-hidden="true"></span>
               <span>Auto Check 5s</span>
             </span>
+          </div>
+          <div class="otp-search-wrap" style="margin-bottom:0.75rem;">
+            <svg class="icon search-icon" aria-hidden="true"><use href="#icon-search" /></svg>
+            <input id="otp-session-search" type="search" class="search-input" placeholder="Tìm theo SĐT hoặc nội dung ghi chú..." autocomplete="off" />
           </div>
           <div id="otp-sessions-list" class="otp-sessions-list"></div>
         </article>
@@ -1162,20 +1182,39 @@
                     </select>
                   </div>
                   <div class="form-group">
-                    <label for="admin-sync-round">Làm tròn lên (VNĐ)</label>
-                    <input id="admin-sync-round" type="number" class="form-input" min="1" step="100" value="1000" required />
+                    <label for="admin-sync-pricing-mode">Chế độ tính giá bán *</label>
+                    <select id="admin-sync-pricing-mode" class="form-input">
+                      <option value="tiered" selected>Tự động 4 bậc theo giá gốc (Khuyên dùng)</option>
+                      <option value="flat">Tùy chỉnh đồng nhất (Cố định + %)</option>
+                    </select>
                   </div>
                 </div>
-                <div class="form-row">
+
+                <div id="admin-sync-tier-summary" class="admin-tier-summary">
+                  <div class="admin-tier-head">Công thức tự động 4 bậc (không ghi đè sản phẩm đã khóa <code>Giá cố định</code>):</div>
+                  <div class="admin-tier-grid">
+                    <div class="admin-tier-item"><span>Giá gốc &lt; 3.000đ</span><strong>+30% + 500đ • tròn 500đ</strong></div>
+                    <div class="admin-tier-item"><span>3.000đ – 10.000đ</span><strong>+25% + 1.000đ • tròn 500đ</strong></div>
+                    <div class="admin-tier-item"><span>10.001đ – 50.000đ</span><strong>+20% + 2.000đ • tròn 1.000đ</strong></div>
+                    <div class="admin-tier-item"><span>&gt; 50.000đ</span><strong>+15% + 5.000đ • tròn 1.000đ</strong></div>
+                  </div>
+                </div>
+
+                <div id="admin-sync-flat-fields" class="form-row" hidden>
                   <div class="form-group">
-                    <label for="admin-sync-markup-fixed">Cộng thêm số tiền cố định (VNĐ)</label>
+                    <label for="admin-sync-markup-fixed">Cộng thêm cố định (VNĐ)</label>
                     <input id="admin-sync-markup-fixed" type="number" class="form-input" min="0" step="500" value="3000" />
                   </div>
                   <div class="form-group">
                     <label for="admin-sync-markup-percent">Cộng thêm % lợi nhuận (%)</label>
                     <input id="admin-sync-markup-percent" type="number" class="form-input" min="0" step="1" value="0" />
                   </div>
+                  <div class="form-group">
+                    <label for="admin-sync-round">Làm tròn lên (VNĐ)</label>
+                    <input id="admin-sync-round" type="number" class="form-input" min="1" step="100" value="1000" />
+                  </div>
                 </div>
+
                 <button type="submit" id="admin-sync-submit-btn" class="btn btn-primary">
                   <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
                   <span>Đồng bộ ngay</span>

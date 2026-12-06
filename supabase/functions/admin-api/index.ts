@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { handlePromoAction } from "./promos.ts";
 import { handleManualAction } from "./manual.ts";
 import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
+import { calcApiSalePrice } from "../_shared/pricing.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -174,6 +175,53 @@ serve(async (req) => {
       );
       if (!res.ok) return jsonRes({ ok: false, error: await res.text() }, 400);
       const data = await res.json();
+      return jsonRes({ ok: true, data: data[0] });
+    }
+
+    if (action === "set_api_price") {
+      const productId = String(payload.productId || "").trim();
+      const customPrice = Boolean(payload.customPrice);
+      const nextPrice = Math.round(Number(payload.price) || 0);
+      if (!productId) return jsonRes({ ok: false, error: "Thiếu productId." }, 400);
+      if (customPrice && nextPrice < 1000) return jsonRes({ ok: false, error: "Giá bán tối thiểu 1.000đ." }, 400);
+
+      const curRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(productId)}&select=price,variant_prices,provider_config&limit=1`,
+        { headers: svcHeaders }
+      );
+      const curRows = curRes.ok ? await curRes.json() : [];
+      if (!Array.isArray(curRows) || curRows.length === 0) return jsonRes({ ok: false, error: "Không tìm thấy sản phẩm." }, 404);
+
+      const row = curRows[0] as Record<string, unknown>;
+      const prevCfg = (row.provider_config && typeof row.provider_config === "object" ? row.provider_config : {}) as Record<string, unknown>;
+      const nextCfg = { ...prevCfg, custom_price: customPrice };
+      const costPrice = Math.max(0, Number(prevCfg.cost_price) || 0);
+      const resolvedPrice = customPrice
+        ? nextPrice
+        : costPrice > 0
+          ? calcApiSalePrice(costPrice, {
+              pricingMode: payload.pricingMode === "flat" ? "flat" : "tiered",
+              markupFixed: Math.max(0, Number(payload.markupFixed) || 0),
+              markupPercent: Math.max(0, Number(payload.markupPercent) || 0),
+              roundTo: Math.max(1, Math.round(Number(payload.roundTo) || 1000)),
+            })
+          : Math.max(1000, Math.round(Number(row.price) || 1000));
+
+      const curMap = (row.variant_prices && typeof row.variant_prices === "object" ? row.variant_prices : {}) as Record<string, unknown>;
+      const nextMap: Record<string, number> = {};
+      for (const k of Object.keys(curMap)) nextMap[normalizeVariantKey(k)] = resolvedPrice;
+
+      const patchRes = await fetch(`${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(productId)}`, {
+        method: "PATCH",
+        headers: { ...svcHeaders, Prefer: "return=representation" },
+        body: JSON.stringify({
+          price: resolvedPrice,
+          provider_config: nextCfg,
+          ...(Object.keys(nextMap).length > 0 ? { variant_prices: nextMap } : {}),
+        }),
+      });
+      if (!patchRes.ok) return jsonRes({ ok: false, error: await patchRes.text() }, 400);
+      const data = await patchRes.json();
       return jsonRes({ ok: true, data: data[0] });
     }
 

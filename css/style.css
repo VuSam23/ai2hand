@@ -313,6 +313,41 @@
 .otp-code-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .otp-code-big { font-family: var(--font-mono); font-size: 1.35rem; font-weight: 800; color: var(--color-primary); letter-spacing: 0.08em; }
 .otp-session-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.otp-rerent-card { margin-top: 0.9rem; padding: 0.75rem 0.85rem; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 0.55rem; }
+.otp-history-card-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.875rem; }
+.otp-manual-toggle-btn { font-size: 0.78rem; font-weight: 700; color: var(--color-primary); padding: 0.15rem 0.4rem; min-height: auto; }
+.otp-rerent-row { display: flex; gap: 0.45rem; flex-wrap: wrap; }
+.otp-rerent-row[hidden] { display: none; }
+.otp-rerent-row .form-input { flex: 1 1 180px; min-width: 0; font-family: var(--font-mono); font-weight: 600; }
+.otp-rerent-row .btn { white-space: nowrap; }
+.otp-history-tabs { display: flex; flex-wrap: nowrap; gap: 0.35rem; overflow-x: auto; scrollbar-width: none; padding-bottom: 0.1rem; }
+.otp-history-tabs::-webkit-scrollbar { display: none; }
+.otp-history-tab { flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.28rem 0.65rem; border: 1px solid #e2e8f0; border-radius: 9999px; background: #ffffff; color: #475569; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+.otp-history-tab.is-active { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; font-weight: 700; }
+.otp-history-tab-count { font-size: 0.7rem; padding: 0.05rem 0.38rem; border-radius: 9999px; background: #f1f5f9; color: #64748b; font-weight: 700; }
+.otp-history-tab.is-active .otp-history-tab-count { background: #dbeafe; color: #1d4ed8; }
+.otp-rented-numbers-list { display: flex; flex-direction: column; gap: 0.45rem; max-height: 280px; overflow-y: auto; padding-right: 0.15rem; }
+.otp-rented-item { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.55rem 0.7rem; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff; }
+.otp-rented-left { min-width: 0; display: flex; flex-direction: column; gap: 0.22rem; }
+.otp-rented-top { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.otp-rented-phone { font-family: var(--font-mono); font-size: 0.875rem; font-weight: 600; color: #1e293b; letter-spacing: 0.02em; }
+.otp-phone-tail { font-weight: 800; color: #004ac6; background: #eff6ff; padding: 0 3px; border-radius: 4px; }
+.otp-rented-svc-badge { font-size: 0.7rem; font-weight: 700; padding: 0.12rem 0.45rem; border-radius: 6px; background: #f1f5f9; color: #475569; white-space: nowrap; }
+.otp-rented-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; font-size: 0.74rem; color: #64748b; }
+.otp-rented-note { color: #854d0e; font-weight: 600; background: #fefce8; border: 1px solid #fde68a; padding: 0.08rem 0.4rem; border-radius: 6px; max-width: 100%; overflow-wrap: anywhere; }
+.btn-rerent-item { flex-shrink: 0; padding: 0.32rem 0.65rem; border: 1px solid #93c5fd; border-radius: 8px; background: #eff6ff; color: #1d4ed8; font-size: 0.76rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.btn-rerent-item:hover { background: #dbeafe; }
+.otp-rerent-inline-btn { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; font-weight: 700; }
+.otp-rerent-inline-btn:hover { background: #dbeafe; }
+.otp-new-note-input { font-size: 0.8125rem; }
+.otp-note-slot { display: flex; flex-direction: column; gap: 0.4rem; }
+.otp-note-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.otp-note-display { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.6rem; border-radius: 8px; background: #fefce8; border: 1px solid #fde68a; color: #854d0e; font-size: 0.78rem; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
+.otp-note-edit-btn { font-size: 0.75rem; padding: 0.2rem 0.55rem; min-height: auto; border-color: #e2e8f0; background: #ffffff; color: #475569; }
+.otp-note-edit-btn:hover { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.otp-note-editor { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.otp-note-input { flex: 1 1 180px; min-width: 0; font-size: 0.8125rem; padding: 0.42rem 0.65rem; }
+.otp-note-save-btn, .otp-note-cancel-btn { padding: 0.38rem 0.7rem; font-size: 0.78rem; min-height: 34px; }
 
 .header-wallet-bar { display: inline-flex; align-items: center; gap: 0.4rem; }
 .header-wallet-bar[hidden] { display: none; }
@@ -356,6 +391,16 @@
 .copy-row-meta strong { overflow-wrap: anywhere; }
 .topup-shortfall-btn { border: 1px solid #93c5fd; background: #eff6ff; color: #1d4ed8; font-weight: 700; }
 .topup-shortfall-btn:hover { background: #dbeafe; }
+
+.admin-tier-summary { padding: 0.75rem 0.9rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 0.5rem; }
+.admin-tier-head { font-size: 0.78rem; font-weight: 700; color: var(--color-ink-muted); }
+.admin-tier-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 0.45rem; }
+.admin-tier-item { padding: 0.45rem 0.65rem; border-radius: 8px; background: #ffffff; border: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 0.12rem; font-size: 0.75rem; }
+.admin-tier-item span { color: var(--color-ink-subtle); }
+.admin-tier-item strong { color: #1d4ed8; font-weight: 700; }
+.api-price-lock-meta { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.35rem; }
+.api-lock-badge { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.14rem 0.45rem; border-radius: 9999px; background: #fffbeb; border: 1px solid #fde68a; color: #b45309; font-size: 0.7rem; font-weight: 700; }
+.api-unlock-btn { font-size: 0.72rem; padding: 0.16rem 0.45rem; min-height: auto; }
 
 .site-footer { border-top: 1px solid var(--color-border); background: var(--color-surface); padding: 1.25rem 0; font-size: 0.8125rem; color: var(--color-ink-muted); }
 .footer-inner { display: flex; flex-direction: column; gap: 0.35rem; align-items: center; text-align: center; }

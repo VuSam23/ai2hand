@@ -44,12 +44,14 @@ export async function callOtpAction(orderId, action) {
   }
 }
 
-export async function rentOtpViaWallet({ productId, network = '', prefix = '' }) {
+export async function rentOtpViaWallet({ productId, network = '', prefix = '', reRentPhone = '', userNote = '' }) {
   if (!isSupabaseConfigured()) throw new Error('Chưa cấu hình Supabase.');
   const token = await getValidAccessToken();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
+    const cleanPhone = String(reRentPhone || '').trim();
+    const cleanNote = String(userNote || '').trim().slice(0, 200);
     const res = await fetch(`${getSupabaseOrigin()}/functions/v1/rent-otp-wallet`, {
       method: 'POST',
       signal: controller.signal,
@@ -58,16 +60,53 @@ export async function rentOtpViaWallet({ productId, network = '', prefix = '' })
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ productId, network, prefix }),
+      body: JSON.stringify({
+        productId,
+        network,
+        prefix,
+        ...(cleanPhone ? { reRentPhone: cleanPhone } : {}),
+        ...(cleanNote ? { userNote: cleanNote } : {}),
+      }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body?.ok === false || !body?.data) {
-      const err = new Error(body?.error || `Thuê số OTP thất bại (${res.status}).`);
+      const err = new Error(body?.message || body?.error || `Thuê số OTP thất bại (${res.status}).`);
       err.balance = body?.balance;
       err.refunded = Boolean(body?.refunded);
       throw err;
     }
     return { order: normalizeOrder(body.data), balance: body.balance };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const rentOtpWithWallet = rentOtpViaWallet;
+
+export async function updateOrderNote(orderId, note) {
+  if (!isSupabaseConfigured()) throw new Error('Chưa cấu hình Supabase.');
+  const cleanId = String(orderId || '').trim();
+  if (!cleanId) throw new Error('Thiếu mã đơn hàng.');
+  const cleanNote = String(note || '').trim().slice(0, 200);
+  const token = await getValidAccessToken();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(`${SUPABASE_CONFIG.restUrl.replace(/\/$/, '')}/rpc/update_order_note`, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        apikey: SUPABASE_CONFIG.publishableKey.trim(),
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_order_id: cleanId, p_note: cleanNote }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.message || body?.error || `Không thể lưu ghi chú (${res.status}).`);
+    }
+    return typeof body === 'string' ? body : cleanNote;
   } finally {
     clearTimeout(timer);
   }

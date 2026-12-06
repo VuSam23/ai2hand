@@ -2,9 +2,27 @@
  * js/ui/uiAdminProviders.js — Tab Nguồn API & Đồng bộ trong Admin Kho
  */
 import { fetchProducts } from '../services/supabaseApi.js';
-import { adminUpdatePrice, adminUpdateVariantPrice, adminUpdateStock } from '../services/adminApi.js';
-import { adminSyncProviderServices } from '../services/adminManualApi.js';
+import { adminUpdateStock } from '../services/adminApi.js';
+import { adminSyncProviderServices, adminSetApiProductPrice } from '../services/adminManualApi.js';
 import { formatVnd, escapeHtml, showToast } from './uiCommon.js';
+
+function getSyncPricingConfig() {
+  const mode = document.getElementById('admin-sync-pricing-mode')?.value === 'flat' ? 'flat' : 'tiered';
+  return {
+    pricingMode: mode,
+    markupFixed: Math.max(0, Number(document.getElementById('admin-sync-markup-fixed')?.value) || 0),
+    markupPercent: Math.max(0, Number(document.getElementById('admin-sync-markup-percent')?.value) || 0),
+    roundTo: Math.max(1, Math.round(Number(document.getElementById('admin-sync-round')?.value) || 1000)),
+  };
+}
+
+function syncPricingModeUi() {
+  const mode = document.getElementById('admin-sync-pricing-mode')?.value === 'flat' ? 'flat' : 'tiered';
+  const tierSummary = document.getElementById('admin-sync-tier-summary');
+  const flatFields = document.getElementById('admin-sync-flat-fields');
+  if (tierSummary) tierSummary.hidden = mode !== 'tiered';
+  if (flatFields) flatFields.hidden = mode !== 'flat';
+}
 
 export function renderAdminApiProducts(products = []) {
   const container = document.getElementById('admin-api-products-list');
@@ -24,21 +42,25 @@ export function renderAdminApiProducts(products = []) {
     const profitColor = profit >= 0 ? 'var(--color-secondary)' : 'var(--color-error)';
     const providerLabel = `${p.providerCode || p.providerConfig?.provider || 'hupsms'} • ${p.providerConfig?.category || 'api'}`;
     const isActive = p.isActive !== false;
+    const isLocked = p.providerConfig?.custom_price === true;
     return `
       <tr>
         <td data-label="Dịch vụ">
           <strong>${escapeHtml(p.name)}</strong>
           <div class="acc-order-sub">ID nguồn: ${escapeHtml(String(p.externalServiceId || p.providerConfig?.serviceId || '—'))}</div>
         </td>
-        <td data-label="Web nguồn">
-          <span class="card-cat">${escapeHtml(providerLabel)}</span>
-        </td>
+        <td data-label="Web nguồn"><span class="card-cat">${escapeHtml(providerLabel)}</span></td>
         <td data-label="Giá gốc">${formatVnd(cost)}</td>
         <td data-label="Giá bán">
           <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:nowrap;">
             <input type="number" class="admin-stock-input" min="1000" step="500" value="${sell}" data-api-price-input="${escapeHtml(p.id)}" aria-label="Giá bán ${escapeHtml(p.name)}" />
             <button type="button" class="copy-btn" data-action="save-api-price" data-id="${escapeHtml(p.id)}">Lưu</button>
           </div>
+          ${isLocked ? `
+            <div class="api-price-lock-meta">
+              <span class="api-lock-badge">🔒 Giá cố định</span>
+              <button type="button" class="copy-btn api-unlock-btn" data-action="unlock-api-price" data-id="${escapeHtml(p.id)}">Mở khóa</button>
+            </div>` : ''}
         </td>
         <td data-label="Lãi ròng"><strong style="color:${profitColor};">${profit >= 0 ? '+' : ''}${formatVnd(profit)}</strong></td>
         <td data-label="Trạng thái" class="text-right">
@@ -66,13 +88,14 @@ export function renderAdminApiProducts(products = []) {
 }
 
 export function bindAdminProviderEvents({ state, refreshCatalogUi }) {
+  syncPricingModeUi();
+  document.getElementById('admin-sync-pricing-mode')?.addEventListener('change', syncPricingModeUi);
+
   document.getElementById('admin-sync-provider-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const rawSource = document.getElementById('admin-sync-source')?.value || 'hupsms|otp';
     const [providerCode = 'hupsms', categoryType = 'otp'] = rawSource.split('|');
-    const markupFixed = Math.max(0, Number(document.getElementById('admin-sync-markup-fixed')?.value) || 0);
-    const markupPercent = Math.max(0, Number(document.getElementById('admin-sync-markup-percent')?.value) || 0);
-    const roundTo = Math.max(1, Math.round(Number(document.getElementById('admin-sync-round')?.value) || 1000));
+    const pricing = getSyncPricingConfig();
 
     const btn = document.getElementById('admin-sync-submit-btn');
     const span = btn?.querySelector('span');
@@ -81,10 +104,11 @@ export function bindAdminProviderEvents({ state, refreshCatalogUi }) {
     if (span) span.textContent = 'Đang đồng bộ...';
 
     try {
-      const res = await adminSyncProviderServices({ providerCode, categoryType, markupFixed, markupPercent, roundTo });
+      const res = await adminSyncProviderServices({ providerCode, categoryType, ...pricing });
       state.products = await fetchProducts();
       refreshCatalogUi();
-      showToast(`Đồng bộ xong: +${res.added} mới • ${res.updated} cập nhật • ${res.disabled} tạm tắt.`, 'success');
+      const lockNote = res.locked > 0 ? ` • ${res.locked} giữ giá cố định` : '';
+      showToast(`Đồng bộ xong: +${res.added} mới • ${res.updated} cập nhật • ${res.disabled} tạm tắt${lockNote}.`, 'success');
     } catch (err) {
       showToast(err.message || 'Không thể đồng bộ dịch vụ từ nguồn API.', 'error');
     } finally {
@@ -97,24 +121,33 @@ export function bindAdminProviderEvents({ state, refreshCatalogUi }) {
     const saveBtn = e.target.closest('[data-action="save-api-price"]');
     if (saveBtn) {
       const pid = saveBtn.dataset.id || '';
-      const input = saveBtn.closest('tr')?.querySelector('input[data-api-price-input]');
-      const nextPrice = Math.round(Number(input?.value) || 0);
+      const nextPrice = Math.round(Number(saveBtn.closest('tr')?.querySelector('input[data-api-price-input]')?.value) || 0);
       if (nextPrice < 1000) return showToast('Giá bán tối thiểu 1.000đ.', 'error');
-      const prod = state.products.find((p) => p.id === pid);
       saveBtn.disabled = true;
       try {
-        const vKeys = Object.keys(prod?.variantPrices || {});
-        if (vKeys.length > 0) {
-          await Promise.all(vKeys.map((k) => adminUpdateVariantPrice(pid, k, nextPrice)));
-        } else {
-          await adminUpdatePrice(pid, nextPrice);
-        }
+        await adminSetApiProductPrice(pid, { customPrice: true, price: nextPrice });
         state.products = await fetchProducts();
         refreshCatalogUi();
-        showToast('Đã cập nhật giá bán thành công!', 'success');
+        showToast('Đã lưu giá cố định (không bị ghi đè khi đồng bộ)!', 'success');
       } catch (err) {
         showToast(err.message || 'Không thể cập nhật giá bán.', 'error');
         saveBtn.disabled = false;
+      }
+      return;
+    }
+
+    const unlockBtn = e.target.closest('[data-action="unlock-api-price"]');
+    if (unlockBtn) {
+      const pid = unlockBtn.dataset.id || '';
+      unlockBtn.disabled = true;
+      try {
+        await adminSetApiProductPrice(pid, { customPrice: false, ...getSyncPricingConfig() });
+        state.products = await fetchProducts();
+        refreshCatalogUi();
+        showToast('Đã mở khóa và tính lại giá theo công thức chung!', 'success');
+      } catch (err) {
+        showToast(err.message || 'Không thể mở khóa giá bán.', 'error');
+        unlockBtn.disabled = false;
       }
       return;
     }

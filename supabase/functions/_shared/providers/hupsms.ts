@@ -59,6 +59,14 @@ function mapServiceRows(rows: unknown, category: string): NormalizedService[] {
   }).filter((s) => s.serviceId !== "");
 }
 
+function normalizeVnPhone(raw = ""): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("84") && digits.length >= 11) return `0${digits.slice(2)}`;
+  if (!digits.startsWith("0") && digits.length === 9) return `0${digits}`;
+  return digits;
+}
+
 export const hupsmsAdapter: ProviderAdapter = {
   code: "hupsms",
 
@@ -133,9 +141,11 @@ export const hupsmsAdapter: ProviderAdapter = {
     const encKey = encodeURIComponent(apiKey);
     const net = String(params.network ?? config.network ?? "").trim();
     const prefix = String(params.prefix ?? config.prefix ?? "").trim();
+    const reRentPhone = normalizeVnPhone(params.reRentPhone || "");
     const netParam = net ? `&network=${encodeURIComponent(net)}` : "";
     const prefixParam = prefix ? `&prefix=${encodeURIComponent(prefix)}` : "";
-    const rentPath = `/rent?api_key=${encKey}&serviceId=${encodeURIComponent(String(serviceId))}${netParam}${prefixParam}`;
+    const phoneParam = reRentPhone ? `&phone=${encodeURIComponent(reRentPhone)}` : "";
+    const rentPath = `/rent?api_key=${encKey}&serviceId=${encodeURIComponent(String(serviceId))}${netParam}${prefixParam}${phoneParam}`;
 
     try {
       const res = await fetchHupsmsJson(rentPath, apiKey, 15000);
@@ -150,12 +160,15 @@ export const hupsmsAdapter: ProviderAdapter = {
         };
       }
       if (!res.ok || res.json?.success === false || !res.json?.data) {
-        return {
-          success: false,
-          ambiguousError: false,
-          rawResponse,
-          error: String(res.json?.message || res.rawText.slice(0, 200) || `HTTP ${res.status}`),
-        };
+        const rawErr = String(res.json?.message || res.json?.code || res.rawText.slice(0, 200) || `HTTP ${res.status}`);
+        const isOfflinePhone = Boolean(
+          reRentPhone && /offline|online|unavail|available|busy|in use|not found|khả dụng|trực tuyến|không hoạt động/i.test(rawErr)
+        );
+        if (isOfflinePhone) {
+          const msg = "Số điện thoại này hiện không còn trực tuyến để thuê lại.";
+          return { success: false, ambiguousError: false, rawResponse: { ok: false, message: msg, raw: rawResponse }, error: msg };
+        }
+        return { success: false, ambiguousError: false, rawResponse, error: rawErr };
       }
 
       const dataObj = res.json.data as Record<string, unknown>;

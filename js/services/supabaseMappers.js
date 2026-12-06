@@ -173,6 +173,7 @@ export function normalizeOrder(row) {
     orderType: row.order_type || row.orderType || 'product',
     providerOrderId: row.provider_order_id || row.providerOrderId || null,
     rawProviderResponse: row.raw_provider_response || row.rawProviderResponse || null,
+    userNote: String(row.user_note ?? row.userNote ?? '').trim(),
     credentials: Array.isArray(creds) ? creds : [],
   };
 }

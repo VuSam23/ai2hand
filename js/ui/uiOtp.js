@@ -2,145 +2,25 @@
  * js/ui/uiOtp.js — Trang Thuê SIM Nhận Mã OTP (#view-otp)
  */
 import { isUserLoggedIn } from '../services/adminApi.js';
-import { callOtpAction, rentOtpViaWallet, isOtpProduct, parseOtpOrderState, applyOtpResultToOrder } from '../services/otpApi.js';
+import { callOtpAction, rentOtpViaWallet, updateOrderNote, parseOtpOrderState, applyOtpResultToOrder } from '../services/otpApi.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
 import { syncWalletUi } from './uiWallet.js';
-import { formatVnd, escapeHtml, formatDateTime, showToast, copyText } from './uiCommon.js';
+import { formatVnd, showToast, copyText } from './uiCommon.js';
 import { openConfirmDialog } from './uiDialog.js';
+import {
+  getOtpProducts, getSelectedOtpProduct, renderOtpServiceList, renderOtpSessionsList,
+  buildRentedPhoneDirectory, findMatchingHistoryService, renderRentedDirectory,
+} from './uiOtpRender.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 let pageCountdownTimer = null;
 let pagePollTimer = null;
 let isPagePolling = false;
+let selectedHistoryService = 'all';
+const noteDrafts = new Map();
 
 function stopOtpPageWatchers() {
   if (pageCountdownTimer) { clearInterval(pageCountdownTimer); pageCountdownTimer = null; }
   if (pagePollTimer) { clearInterval(pagePollTimer); pagePollTimer = null; }
-}
-
-function getOtpProducts(state) {
-  return (state.products || []).filter((p) => p.isActive === true && isOtpProduct(p));
-}
-
-function getSelectedOtpProduct(state, otpProducts) {
-  return otpProducts.find((p) => p.id === state.selectedOtpProductId) || otpProducts[0] || null;
-}
-
-function renderServiceList(state, otpProducts) {
-  const listEl = document.getElementById('otp-service-list');
-  const sumEl = document.getElementById('otp-selected-summary');
-  const rentBtn = document.getElementById('otp-rent-btn');
-  if (!listEl) return;
-
-  const q = (document.getElementById('otp-service-search')?.value || '').trim().toLowerCase();
-  const filtered = otpProducts.filter((p) => {
-    const srv = String(p.providerConfig?.server ?? '');
-    return !q || p.name.toLowerCase().includes(q) || srv.includes(q);
-  });
-
-  const selected = getSelectedOtpProduct(state, otpProducts);
-  if (selected && !state.selectedOtpProductId) state.selectedOtpProductId = selected.id;
-
-  if (filtered.length === 0) {
-    listEl.innerHTML = '<div class="empty-state">Chưa có dịch vụ thuê OTP phù hợp.</div>';
-  } else {
-    listEl.innerHTML = filtered.map((p) => {
-      const price = getCheapestVariant(p).price || p.price;
-      const srv = p.providerConfig?.server ? `Server ${escapeHtml(String(p.providerConfig.server))}` : 'Server mặc định';
-      const isSel = selected?.id === p.id;
-      return `
-        <button type="button" class="otp-service-item ${isSel ? 'is-selected' : ''}" data-otp-product-id="${escapeHtml(p.id)}" role="option" aria-selected="${isSel}">
-          <span class="otp-service-meta">
-            <span class="otp-service-name">${escapeHtml(p.name)}</span>
-            <span class="otp-service-sub">${srv} • ID ${escapeHtml(String(p.providerConfig?.serviceId ?? '—'))}</span>
-          </span>
-          <strong class="otp-service-price">${formatVnd(price)}</strong>
-        </button>`;
-    }).join('');
-  }
-
-  if (sumEl && rentBtn) {
-    if (!selected) {
-      sumEl.hidden = true;
-      rentBtn.disabled = true;
-    } else {
-      const price = getCheapestVariant(selected).price || selected.price;
-      const netText = state.selectedOtpNetwork || 'Ngẫu nhiên';
-      sumEl.hidden = false;
-      sumEl.innerHTML = `<span>Đã chọn: <strong>${escapeHtml(selected.name)}</strong> (${escapeHtml(netText)})</span><strong>${formatVnd(price)}</strong>`;
-      rentBtn.disabled = price < 1000;
-    }
-  }
-}
-
-function renderSessionCard(order, otp) {
-  const statusPill = otp.isCancelled
-    ? '<span class="otp-status-pill is-cancelled">Đã hủy số</span>'
-    : otp.otp
-      ? '<span class="otp-status-pill is-received">Đã nhận OTP</span>'
-      : otp.isExpired
-        ? '<span class="otp-status-pill is-expired">Hết hạn</span>'
-        : '<span class="otp-status-pill is-waiting"><span class="pulse-dot" aria-hidden="true"></span>Đang chờ OTP</span>';
-
-  const phoneRow = otp.phone
-    ? `<div class="otp-phone-row">
-         <div><div class="acc-order-sub">Số điện thoại nhận mã</div><span class="otp-phone-big">${escapeHtml(otp.phone)}</span></div>
-         <button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.phone)}" title="Sao chép SĐT"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy SĐT</span></button>
-       </div>`
-    : '';
-
-  const otpBox = otp.otp
-    ? `<div class="otp-code-box">
-         <div class="otp-code-row">
-           <div><div class="acc-order-sub">Mã OTP</div><span class="otp-code-big">${escapeHtml(otp.otp)}</span></div>
-           <button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.otp)}" title="Sao chép OTP"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy OTP</span></button>
-         </div>
-         ${otp.smsContent ? `<div class="acc-order-sub">Tin nhắn: ${escapeHtml(otp.smsContent)}</div>` : ''}
-       </div>`
-    : `<div class="otp-code-box">
-         <div class="acc-order-sub">${otp.isCancelled ? 'Phiên thuê số đã hủy.' : otp.isExpired ? 'Đã hết thời gian chờ tin nhắn OTP.' : 'Đang chờ SMS đổ về (tự kiểm tra mỗi 5s)...'}</div>
-       </div>`;
-
-  const countdownHtml = otp.isPending && otp.expireMs > 0
-    ? `<span class="acc-order-sub">Còn lại: <strong class="otp-page-countdown" data-otp-expire="${otp.expireMs}">--:--</strong></span>`
-    : `<span class="acc-order-sub">#${escapeHtml(order.orderCode)} • ${escapeHtml(formatDateTime(order.createdAt))}</span>`;
-
-  const actionBtns = otp.isPending
-    ? `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;">
-         <button type="button" class="btn btn-primary" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">Lấy mã OTP</button>
-         <button type="button" class="btn btn-ghost text-error" data-otp-action="cancel" data-order-code="${escapeHtml(order.orderCode)}">Hủy số</button>
-       </div>`
-    : !otp.otp && !otp.isCancelled
-      ? `<button type="button" class="btn btn-ghost" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">Kiểm tra lại</button>`
-      : '';
-
-  return `
-    <article class="otp-session-card">
-      <div class="otp-session-top">
-        <strong>${escapeHtml(order.productName)}</strong>
-        ${statusPill}
-      </div>
-      ${phoneRow}
-      ${otpBox}
-      <div class="otp-session-actions">${countdownHtml}${actionBtns}</div>
-    </article>`;
-}
-
-function renderSessionsList(state) {
-  const wrap = document.getElementById('otp-sessions-list');
-  if (!wrap) return;
-  if (!isUserLoggedIn()) {
-    wrap.innerHTML = `<div class="empty-state"><p>Đăng nhập tài khoản để thuê số và xem mã OTP trực tiếp tại đây.</p><button type="button" class="btn btn-primary" data-tab="admin-login">Đăng nhập ngay</button></div>`;
-    return;
-  }
-  const now = Date.now();
-  const list = (state.orders || [])
-    .map((o) => ({ order: o, otp: parseOtpOrderState(o) }))
-    .filter(({ order, otp }) => otp.isOtp && (otp.isPending || now - (Date.parse(order.createdAt) || 0) <= DAY_MS));
-
-  wrap.innerHTML = list.length === 0
-    ? '<div class="empty-state">Bạn chưa có phiên thuê OTP nào trong 24 giờ qua. Chọn dịch vụ bên trái để bắt đầu!</div>'
-    : list.map(({ order, otp }) => renderSessionCard(order, otp)).join('');
 }
 
 function syncOtpPageWatchers(state) {
@@ -190,80 +70,196 @@ function syncOtpPageWatchers(state) {
 
 export function renderOtpView(state) {
   const otpProducts = getOtpProducts(state);
-  renderServiceList(state, otpProducts);
-  renderSessionsList(state);
+  renderOtpServiceList(state, otpProducts);
+  selectedHistoryService = renderRentedDirectory(state, selectedHistoryService);
+  renderOtpSessionsList(state, noteDrafts);
   syncOtpPageWatchers(state);
 }
 
 export function bindOtpEvents({ state, switchView }) {
-  document.getElementById('otp-service-search')?.addEventListener('input', () => renderServiceList(state, getOtpProducts(state)));
+  const promptShortfallTopup = async (prod, balNow, price) => {
+    const need = Math.max(10000, Math.round(price - balNow));
+    const ok = await openConfirmDialog({
+      title: 'Số dư ví không đủ',
+      message: `Số dư hiện tại (${formatVnd(balNow)}) chưa đủ để thuê ${prod.name} (${formatVnd(price)}). Nạp thêm ${formatVnd(need)} vào ví?`,
+      confirmLabel: `Nạp ${formatVnd(need)}`,
+    });
+    if (ok) {
+      document.dispatchEvent(new CustomEvent('wallet:topup-open', {
+        detail: { amount: need, reason: `Nạp thêm để thuê OTP ${prod.name} (${formatVnd(price)}).` },
+      }));
+    }
+  };
+
+  const executeOtpRent = async (prod, reRentPhone = '', noteOverride = null) => {
+    if (!isUserLoggedIn()) {
+      showToast('Vui lòng đăng nhập để thuê số OTP.', 'info');
+      return switchView('admin-login');
+    }
+    if (!prod) return showToast('Vui lòng chọn dịch vụ OTP.', 'error');
+    const price = getCheapestVariant(prod).price || prod.price || 0;
+    if (price >= 1000 && Number(state.walletBalance || 0) < price) {
+      return promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
+    }
+
+    const noteInput = document.getElementById('otp-new-note');
+    const rawNote = noteOverride !== null ? noteOverride : (noteInput?.value || '');
+    const userNote = String(rawNote || '').trim().slice(0, 200);
+
+    const rentBtn = document.getElementById('otp-rent-btn');
+    const rerentBtn = document.getElementById('otp-rerent-btn');
+    const rentSpan = rentBtn?.querySelector('span');
+    const prevLabel = rentSpan?.textContent || 'Thuê số ngay (Trừ ví)';
+    if (rentBtn) rentBtn.disabled = true;
+    if (rerentBtn) rerentBtn.disabled = true;
+    if (rentSpan) rentSpan.textContent = 'Đang lấy số...';
+    if (rerentBtn && reRentPhone) rerentBtn.textContent = 'Đang thuê lại...';
+    try {
+      const res = await rentOtpViaWallet({ productId: prod.id, network: state.selectedOtpNetwork || '', reRentPhone, userNote });
+      if (typeof res.balance === 'number') state.walletBalance = res.balance;
+      syncWalletUi(state);
+      state.orders = [res.order, ...(state.orders || [])];
+      const phoneInput = document.getElementById('otp-rerent-phone');
+      if (reRentPhone && phoneInput) phoneInput.value = '';
+      if (noteOverride === null && noteInput) noteInput.value = '';
+      renderOtpView(state);
+      showToast(reRentPhone ? 'Thuê lại số thành công! Đang chờ mã OTP...' : 'Thuê số thành công! Đang chờ mã OTP...', 'success');
+    } catch (err) {
+      if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
+      showToast(err.message || 'Không thể thuê số OTP.', 'error');
+      if (/không đủ/i.test(String(err?.message || ''))) await promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
+    } finally {
+      if (rentSpan) rentSpan.textContent = prevLabel;
+      if (rerentBtn) { rerentBtn.textContent = 'Thuê lại số này'; rerentBtn.disabled = false; }
+      if (rentBtn) rentBtn.disabled = false;
+    }
+  };
+
+  const confirmAndReRent = async ({ phone, productId, orderCode }) => {
+    const otpProducts = getOtpProducts(state);
+    const targetProd = otpProducts.find((p) => p.id === productId) || getSelectedOtpProduct(state, otpProducts);
+    if (!targetProd) return showToast('Dịch vụ OTP của phiên này hiện không khả dụng.', 'error');
+    state.selectedOtpProductId = targetProd.id;
+    renderOtpServiceList(state, otpProducts);
+    const ord = (state.orders || []).find((o) => o.orderCode === orderCode);
+    const inheritedNote = String(ord?.userNote || '').trim();
+    const price = getCheapestVariant(targetProd).price || targetProd.price || 0;
+    const ok = await openConfirmDialog({
+      title: 'Xác nhận thuê lại số cũ',
+      message: `Thuê lại số ${phone} cho dịch vụ ${targetProd.name} với giá ${formatVnd(price)} (trừ ví)${inheritedNote ? ` • Ghi chú: "${inheritedNote}"` : ''}?`,
+      confirmLabel: `Thuê lại (${formatVnd(price)})`,
+    });
+    if (ok) executeOtpRent(targetProd, phone, inheritedNote);
+  };
+
+  const saveOrderNote = async (orderCode) => {
+    const ord = state.orders.find((o) => o.orderCode === orderCode);
+    if (!ord) return;
+    const draft = String(noteDrafts.get(orderCode) ?? '').trim().slice(0, 200);
+    const saveBtn = [...document.querySelectorAll('[data-otp-action="save-note"]')].find((b) => b.dataset.orderCode === orderCode);
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      ord.userNote = await updateOrderNote(orderCode, draft);
+      noteDrafts.delete(orderCode);
+      renderOtpView(state);
+      showToast(ord.userNote ? 'Đã lưu ghi chú!' : 'Đã xóa ghi chú.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Không thể lưu ghi chú.', 'error');
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  };
+
+  document.getElementById('otp-service-search')?.addEventListener('input', () => renderOtpServiceList(state, getOtpProducts(state)));
+  document.getElementById('otp-session-search')?.addEventListener('input', () => renderOtpSessionsList(state, noteDrafts));
 
   document.getElementById('otp-service-list')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-otp-product-id]');
     if (!btn) return;
     state.selectedOtpProductId = btn.dataset.otpProductId;
-    renderServiceList(state, getOtpProducts(state));
+    const otpProducts = getOtpProducts(state);
+    renderOtpServiceList(state, otpProducts);
+    const match = findMatchingHistoryService(buildRentedPhoneDirectory(state.orders || []), getSelectedOtpProduct(state, otpProducts));
+    selectedHistoryService = match || 'all';
+    renderRentedDirectory(state, selectedHistoryService);
   });
 
   document.getElementById('otp-network-options')?.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-network]');
     if (!chip) return;
     state.selectedOtpNetwork = chip.dataset.network || '';
-    document.querySelectorAll('#otp-network-options [data-network]').forEach((el) => {
-      el.classList.toggle('is-active', el === chip);
-    });
-    renderServiceList(state, getOtpProducts(state));
+    document.querySelectorAll('#otp-network-options [data-network]').forEach((el) => el.classList.toggle('is-active', el === chip));
+    renderOtpServiceList(state, getOtpProducts(state));
   });
 
-  document.getElementById('otp-rent-btn')?.addEventListener('click', async () => {
-    if (!isUserLoggedIn()) {
-      showToast('Vui lòng đăng nhập để thuê số OTP.', 'info');
-      return switchView('admin-login');
-    }
-    const selected = getSelectedOtpProduct(state, getOtpProducts(state));
-    if (!selected) return showToast('Vui lòng chọn dịch vụ OTP.', 'error');
-    const price = getCheapestVariant(selected).price || selected.price || 0;
-    const promptTopup = async (balNow) => {
-      const need = Math.max(10000, Math.round(price - balNow));
-      const ok = await openConfirmDialog({
-        title: 'Số dư ví không đủ',
-        message: `Số dư hiện tại (${formatVnd(balNow)}) chưa đủ để thuê ${selected.name} (${formatVnd(price)}). Nạp thêm ${formatVnd(need)} vào ví?`,
-        confirmLabel: `Nạp ${formatVnd(need)}`,
-      });
-      if (ok) document.dispatchEvent(new CustomEvent('wallet:topup-open', { detail: { amount: need, reason: `Nạp thêm để thuê OTP ${selected.name} (${formatVnd(price)}).` } }));
-    };
-    if (price >= 1000 && Number(state.walletBalance || 0) < price) return promptTopup(Number(state.walletBalance || 0));
+  document.getElementById('otp-rent-btn')?.addEventListener('click', () => executeOtpRent(getSelectedOtpProduct(state, getOtpProducts(state))));
 
-    const rentBtn = document.getElementById('otp-rent-btn');
-    const span = rentBtn?.querySelector('span');
-    const prevLabel = span?.textContent || 'Thuê số ngay (Trừ ví)';
-    if (rentBtn) rentBtn.disabled = true;
-    if (span) span.textContent = 'Đang lấy số...';
-    try {
-      const res = await rentOtpViaWallet({ productId: selected.id, network: state.selectedOtpNetwork || '' });
-      if (typeof res.balance === 'number') state.walletBalance = res.balance;
-      syncWalletUi(state);
-      state.orders = [res.order, ...(state.orders || [])];
-      renderOtpView(state);
-      showToast('Thuê số thành công! Đang chờ mã OTP...', 'success');
-    } catch (err) {
-      if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
-      showToast(err.message || 'Không thể thuê số OTP.', 'error');
-      if (/không đủ/i.test(String(err?.message || ''))) await promptTopup(Number(state.walletBalance || 0));
-    } finally {
-      if (span) span.textContent = prevLabel;
-      if (rentBtn) rentBtn.disabled = false;
-    }
+  document.getElementById('otp-manual-rerent-toggle')?.addEventListener('click', (e) => {
+    const wrap = document.getElementById('otp-manual-rerent-wrap');
+    if (!wrap) return;
+    const open = wrap.hidden;
+    wrap.hidden = !open;
+    e.currentTarget.setAttribute('aria-expanded', String(open));
+    e.currentTarget.textContent = open ? 'Ẩn nhập tay' : 'Nhập số tay';
+    if (open) document.getElementById('otp-rerent-phone')?.focus();
   });
 
-  document.getElementById('otp-sessions-list')?.addEventListener('click', async (e) => {
+  document.getElementById('otp-rerent-btn')?.addEventListener('click', () => {
+    const input = document.getElementById('otp-rerent-phone');
+    const digits = String(input?.value || '').replace(/\D/g, '');
+    if (digits.length < 9 || digits.length > 11) {
+      showToast('Vui lòng nhập SĐT hợp lệ (9–11 chữ số) để thuê lại.', 'error');
+      return input?.focus();
+    }
+    executeOtpRent(getSelectedOtpProduct(state, getOtpProducts(state)), digits);
+  });
+
+  document.getElementById('otp-history-service-tabs')?.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-history-service]');
+    if (!tab) return;
+    selectedHistoryService = tab.dataset.historyService || 'all';
+    renderRentedDirectory(state, selectedHistoryService);
+  });
+
+  document.getElementById('otp-rented-numbers-list')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.btn-rerent-item');
+    if (!btn) return;
+    confirmAndReRent({ phone: btn.dataset.phone || '', productId: btn.dataset.productId || '', orderCode: btn.dataset.orderCode || '' });
+  });
+
+  const sessionsWrap = document.getElementById('otp-sessions-list');
+  sessionsWrap?.addEventListener('input', (e) => {
+    const input = e.target.closest('[data-note-input]');
+    if (input) noteDrafts.set(input.dataset.noteInput, input.value);
+  });
+  sessionsWrap?.addEventListener('keydown', (e) => {
+    const input = e.target.closest('[data-note-input]');
+    if (!input) return;
+    const code = input.dataset.noteInput;
+    if (e.key === 'Enter') { e.preventDefault(); saveOrderNote(code); }
+    else if (e.key === 'Escape') { e.preventDefault(); noteDrafts.delete(code); renderOtpSessionsList(state, noteDrafts); }
+  });
+
+  sessionsWrap?.addEventListener('click', async (e) => {
     const copyBtn = e.target.closest('[data-copy-raw]');
     if (copyBtn) return copyText(copyBtn.dataset.copyRaw, 'mã', copyBtn);
     const actBtn = e.target.closest('[data-otp-action]');
     if (!actBtn) return;
+
     const action = actBtn.dataset.otpAction;
     const code = actBtn.dataset.orderCode || '';
     const ord = state.orders.find((o) => o.orderCode === code);
+
+    if (action === 'edit-note') {
+      noteDrafts.set(code, ord?.userNote || '');
+      renderOtpSessionsList(state, noteDrafts);
+      const input = [...sessionsWrap.querySelectorAll('[data-note-input]')].find((el) => el.dataset.noteInput === code);
+      if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+      return;
+    }
+    if (action === 'cancel-note') { noteDrafts.delete(code); return renderOtpSessionsList(state, noteDrafts); }
+    if (action === 'save-note') return saveOrderNote(code);
+    if (action === 'rerent') return confirmAndReRent({ phone: actBtn.dataset.phone || '', productId: actBtn.dataset.productId || '', orderCode: code });
+
     if (action === 'cancel') {
       const ok = await openConfirmDialog({
         title: 'Hủy số thuê OTP',

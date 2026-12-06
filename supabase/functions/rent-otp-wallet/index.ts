@@ -50,6 +50,12 @@ serve(async (req) => {
     const productId = String(body.productId || "").trim();
     const network = String(body.network || "").trim().slice(0, 32);
     const prefix = String(body.prefix || "").trim().slice(0, 16);
+    const rawReRent = String(body.reRentPhone || "").trim();
+    const userNote = String(body.userNote || "").trim().slice(0, 200);
+    const reRentDigits = rawReRent.replace(/\D/g, "");
+    if (rawReRent && (reRentDigits.length < 9 || reRentDigits.length > 11)) {
+      return jsonRes({ ok: false, error: "Số điện thoại thuê lại phải gồm 9–11 chữ số hợp lệ." }, 400);
+    }
     if (!productId) return jsonRes({ ok: false, error: "Thiếu productId dịch vụ OTP." }, 400);
 
     const prodRes = await fetch(
@@ -94,13 +100,18 @@ serve(async (req) => {
       delta: -unitPrice,
       type: "purchase",
       ref: orderCode,
-      note: `Thuê OTP: ${String(product.name || productId)}`,
+      note: `${reRentDigits ? "Thuê lại OTP" : "Thuê OTP"}: ${String(product.name || productId)}`,
     });
     if (!deduct.ok) {
       return jsonRes({ ok: false, error: deduct.error || "Số dư ví không đủ. Vui lòng nạp thêm tiền." }, 400);
     }
 
-    const buyRes = await adapter.createOrder(cfg, { quantity: 1, network, prefix });
+    const buyRes = await adapter.createOrder(cfg, {
+      quantity: 1,
+      network,
+      prefix,
+      ...(reRentDigits ? { reRentPhone: reRentDigits } : {}),
+    });
     if (buyRes.success) {
       const orderBody = {
         order_code: orderCode,
@@ -119,6 +130,7 @@ serve(async (req) => {
         provider_order_id: buyRes.providerOrderId ?? null,
         delivered_credential: buyRes.credential ?? "",
         raw_provider_response: buyRes.rawResponse ?? null,
+        ...(userNote ? { user_note: userNote } : {}),
       };
       const insRes = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
         method: "POST",
@@ -149,6 +161,7 @@ serve(async (req) => {
           ok: false,
           refunded: refund.ok,
           balance: refund.ok ? refund.balance : deduct.balance,
+          message: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
           error: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
         },
         400
@@ -174,6 +187,7 @@ serve(async (req) => {
         status: "pending_manual",
         delivered_credential: "Đang đối soát lỗi từ nhà cung cấp",
         raw_provider_response: buyRes.rawResponse ?? { error: buyRes.error },
+        ...(userNote ? { user_note: userNote } : {}),
       }),
     });
     await sendTelegramAlert(

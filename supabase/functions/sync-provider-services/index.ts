@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
 import { getProviderAdapter } from "../_shared/providers/registry.ts";
+import { calcApiSalePrice, type PricingMode } from "../_shared/pricing.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -22,13 +23,6 @@ async function verifyAdminUser(authHeader: string) {
   const role = String(user?.app_metadata?.role || user?.user_metadata?.role || "").toLowerCase();
   const isAllowed = role === "admin" || (ADMIN_EMAILS.length > 0 ? ADMIN_EMAILS.includes(email) : email === "admin@gmail.com");
   return isAllowed ? { status: 200, email, id: user.id } : { status: 403, email };
-}
-
-function calcSalePrice(costPrice: number, markupFixed: number, markupPercent: number, roundTo: number): number {
-  const cost = Math.max(0, Number(costPrice) || 0);
-  const raw = cost * (1 + markupPercent / 100) + markupFixed;
-  const step = Math.max(1, roundTo);
-  return Math.max(1000, Math.ceil(raw / step) * step);
 }
 
 function buildProductSlug(providerCode: string, category: string, name: string, serviceId: string): string {
@@ -62,6 +56,7 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const providerCode = String(body.providerCode || "hupsms").trim().toLowerCase();
     const categoryType = String(body.categoryType || "").trim();
+    const pricingMode: PricingMode = String(body.pricingMode || "tiered").trim().toLowerCase() === "flat" ? "flat" : "tiered";
     const markupFixed = Math.max(0, Number(body.markupFixed) || 0);
     const markupPercent = Math.max(0, Number(body.markupPercent) || 0);
     const roundTo = Math.max(1, Math.round(Number(body.roundTo) || 1000));
@@ -77,7 +72,7 @@ serve(async (req) => {
     const services = [...dedupMap.values()];
 
     const existRes = await fetch(
-      `${SUPABASE_URL}/rest/v1/products?provider_code=eq.${encodeURIComponent(providerCode)}&select=id,external_service_id,provider_config,ui_template,is_active,variant_prices`,
+      `${SUPABASE_URL}/rest/v1/products?provider_code=eq.${encodeURIComponent(providerCode)}&select=id,external_service_id,provider_config,ui_template,is_active,price,variant_prices`,
       { headers: svcHeaders }
     );
     if (!existRes.ok) return jsonRes({ ok: false, error: await existRes.text() }, 400);
@@ -93,14 +88,19 @@ serve(async (req) => {
     const toUpdate: { id: string; body: Record<string, unknown> }[] = [];
     const incomingIds = new Set<string>();
 
+    let lockedCount = 0;
+
     for (const svc of services) {
       incomingIds.add(svc.serviceId);
-      const salePrice = calcSalePrice(svc.costPrice, markupFixed, markupPercent, roundTo);
+      const salePrice = calcApiSalePrice(svc.costPrice, { pricingMode, markupFixed, markupPercent, roundTo });
       const uiTemplate = svc.category === "otp" ? "otp_session" : "instant_card";
       const existing = existingByExtId.get(svc.serviceId);
       const prevCfg = (existing?.provider_config && typeof existing.provider_config === "object"
         ? existing.provider_config
         : {}) as Record<string, unknown>;
+      const isCustomPrice = Boolean(existing && prevCfg.custom_price === true);
+      if (isCustomPrice) lockedCount += 1;
+
       const providerConfig: Record<string, unknown> = {
         ...prevCfg,
         provider: providerCode,
@@ -116,17 +116,17 @@ serve(async (req) => {
       const variantPrices = { [defaultVarKey]: salePrice };
 
       if (existing) {
-        toUpdate.push({
-          id: String(existing.id),
-          body: {
-            name: svc.name,
-            price: salePrice,
-            variant_prices: variantPrices,
-            ui_template: uiTemplate,
-            provider_config: providerConfig,
-            is_active: true,
-          },
-        });
+        const updateBody: Record<string, unknown> = {
+          name: svc.name,
+          ui_template: uiTemplate,
+          provider_config: providerConfig,
+          is_active: true,
+        };
+        if (!isCustomPrice) {
+          updateBody.price = salePrice;
+          updateBody.variant_prices = variantPrices;
+        }
+        toUpdate.push({ id: String(existing.id), body: updateBody });
       } else {
         toInsert.push({
           id: buildProductSlug(providerCode, svc.category, svc.name, svc.serviceId),
@@ -199,6 +199,8 @@ serve(async (req) => {
       added: toInsert.length,
       updated: toUpdate.length,
       disabled: toDisableIds.length,
+      locked: lockedCount,
+      pricingMode,
     });
   } catch (err) {
     return jsonRes({ ok: false, error: String(err) }, 400);

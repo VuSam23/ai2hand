@@ -65,3 +65,8 @@ export async function adminDeletePromo(id) {
 export async function adminSyncProviderServices(payload) {
   return callAdminEndpoint('sync-provider-services', payload, 25000);
 }
+
+export async function adminSetApiProductPrice(productId, payload) {
+  const res = await callAdminFunction('set_api_price', { productId, ...payload });
+  return res.data;
+}
