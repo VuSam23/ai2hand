@@ -1,59 +1,50 @@
 /**
- * js/ui/uiOtpSessionsRender.js — Render danh sách phiên thuê số & ô ghi chú OTP
+ * js/ui/uiOtpSessionsRender.js — Render danh sách phiên thuê số 2–3 dòng & ngăn Lịch sử Lazy-render
  */
 import { hasUserAuthSession } from '../services/authRefresh.js';
 import { parseOtpOrderState } from '../services/otpApi.js';
-import { escapeHtml, formatDateTime } from './uiCommon.js';
+import { escapeHtml } from './uiCommon.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HISTORY_STEP = 20;
 
-function renderNoteSlotHtml(order, noteDrafts) {
+function renderNoteEditorHtml(order, noteDrafts) {
   const codeAttr = escapeHtml(order.orderCode);
-  if (noteDrafts.has(order.orderCode)) {
-    const draftVal = escapeHtml(noteDrafts.get(order.orderCode) ?? '');
-    return `
-      <div class="otp-note-slot" data-note-slot="${codeAttr}">
-        <div class="otp-note-editor" data-note-editor="${codeAttr}">
-          <input type="text" class="form-input otp-note-input" maxlength="200" data-note-input="${codeAttr}" value="${draftVal}" placeholder="VD: Acc Shopee 01, Gmail chính..." autocomplete="off" />
-          <button type="button" class="btn btn-primary otp-note-save-btn" data-otp-action="save-note" data-order-code="${codeAttr}">Lưu</button>
-          <button type="button" class="btn btn-ghost otp-note-cancel-btn" data-otp-action="cancel-note" data-order-code="${codeAttr}">Hủy</button>
-        </div>
-      </div>`;
-  }
+  if (!noteDrafts.has(order.orderCode)) return '';
+  const draftVal = escapeHtml(noteDrafts.get(order.orderCode) ?? '');
   return `
     <div class="otp-note-slot" data-note-slot="${codeAttr}">
-      <div class="otp-note-bar">
-        ${order.userNote ? `<span class="otp-note-display">📝 ${escapeHtml(order.userNote)}</span>` : '<span class="acc-order-sub">Chưa có ghi chú</span>'}
-        <button type="button" class="copy-btn otp-note-edit-btn" data-otp-action="edit-note" data-order-code="${codeAttr}">✏️ ${order.userNote ? 'Sửa ghi chú' : 'Ghi chú'}</button>
+      <div class="otp-note-editor" data-note-editor="${codeAttr}">
+        <input type="text" class="form-input otp-note-input" maxlength="200" data-note-input="${codeAttr}" value="${draftVal}" placeholder="VD: Acc Shopee 01..." autocomplete="off" />
+        <button type="button" class="btn btn-primary otp-note-save-btn" data-otp-action="save-note" data-order-code="${codeAttr}">Lưu</button>
+        <button type="button" class="btn btn-ghost otp-note-cancel-btn" data-otp-action="cancel-note" data-order-code="${codeAttr}">Hủy</button>
       </div>
     </div>`;
 }
 
 function renderSessionCard(order, otp, noteDrafts) {
-  const statusPill = otp.isCancelled ? '<span class="otp-status-pill is-cancelled">Đã hủy số</span>'
+  const codeAttr = escapeHtml(order.orderCode);
+  const statusPill = otp.isPending && otp.expireMs > 0
+    ? `<span class="otp-status-pill is-waiting"><span class="pulse-dot" aria-hidden="true"></span><span>⏳ <strong class="otp-page-countdown" data-otp-expire="${otp.expireMs}">--:--</strong></span></span>`
+    : otp.needsRefundCheck && otp.isExpired ? '<span class="otp-status-pill is-expired">Quá 15p</span>'
     : otp.otp ? '<span class="otp-status-pill is-received">Đã nhận OTP</span>'
-    : otp.isExpired ? '<span class="otp-status-pill is-expired">Hết hạn</span>'
-    : '<span class="otp-status-pill is-waiting"><span class="pulse-dot" aria-hidden="true"></span>Đang chờ OTP</span>';
+    : otp.isCancelled ? '<span class="otp-status-pill is-cancelled">Đã hủy / Hoàn tiền</span>'
+    : '<span class="otp-status-pill is-expired">Hết hạn</span>';
 
-  const canReRent = Boolean(otp.phone && (otp.otp || otp.isExpired));
-  const phoneRow = otp.phone
-    ? `<div class="otp-phone-row"><div><div class="acc-order-sub">Số điện thoại nhận mã</div><span class="otp-phone-big">${escapeHtml(otp.phone)}</span></div><div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;"><button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.phone)}" title="Sao chép SĐT"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy SĐT</span></button>${canReRent ? `<button type="button" class="copy-btn otp-rerent-inline-btn" data-otp-action="rerent" data-order-code="${escapeHtml(order.orderCode)}" data-product-id="${escapeHtml(order.productId || '')}" data-phone="${escapeHtml(otp.phone)}" title="Thuê lại số này">Thuê lại</button>` : ''}</div></div>` : '';
+  const noteBtn = noteDrafts.has(order.orderCode) ? ''
+    : `<button type="button" class="otp-note-inline-btn" data-otp-action="edit-note" data-order-code="${codeAttr}" title="${order.userNote ? escapeHtml(order.userNote) : 'Thêm ghi chú'}">✏️ ${order.userNote ? escapeHtml(order.userNote) : 'Ghi chú'}</button>`;
 
-  const otpBox = otp.otp
-    ? `<div class="otp-code-box"><div class="otp-code-row"><div><div class="acc-order-sub">Mã OTP</div><span class="otp-code-big">${escapeHtml(otp.otp)}</span></div><button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.otp)}" title="Sao chép OTP"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy OTP</span></button></div>${otp.smsContent ? `<div class="acc-order-sub">Tin nhắn: ${escapeHtml(otp.smsContent)}</div>` : ''}</div>`
-    : `<div class="otp-code-box"><div class="acc-order-sub">${otp.isCancelled ? 'Phiên thuê số đã hủy.' : otp.isExpired ? 'Đã hết thời gian chờ tin nhắn OTP.' : 'Đang chờ SMS đổ về (tự kiểm tra mỗi 5s)...'}</div></div>`;
+  const canReRent = Boolean(otp.phone && (otp.otp || otp.isExpired || otp.isCancelled));
+  const midLeft = `<span class="otp-mid-phone"><strong class="otp-phone-big">${escapeHtml(otp.phone || 'Đang cấp...')}</strong>${otp.phone ? `<button type="button" class="copy-btn otp-mini-btn" data-copy-raw="${escapeHtml(otp.phone)}" title="Sao chép SĐT">Copy</button>` : ''}${canReRent ? `<button type="button" class="copy-btn otp-mini-btn otp-rerent-inline-btn" data-otp-action="rerent" data-order-code="${codeAttr}" data-product-id="${escapeHtml(order.productId || '')}" data-phone="${escapeHtml(otp.phone)}">Thuê lại</button>` : ''}</span>`;
+  const midRight = otp.otp
+    ? `<span class="otp-mid-code"><strong class="otp-code-big">${escapeHtml(otp.otp)}</strong><button type="button" class="copy-btn otp-mini-btn" data-copy-raw="${escapeHtml(otp.otp)}" title="Sao chép OTP">Copy mã</button></span>`
+    : `<span class="otp-mid-hint">${otp.isCancelled ? 'Đã hoàn tiền ví' : otp.isExpired ? 'Hết hạn' : 'Đang chờ SMS...'}</span>`;
 
-  const countdownHtml = otp.isPending && otp.expireMs > 0
-    ? `<span class="acc-order-sub">Còn <strong class="otp-page-countdown" data-otp-expire="${otp.expireMs}">--:--</strong> • Tự động hoàn tiền nếu không có mã</span>`
-    : otp.needsRefundCheck && otp.isExpired
-    ? `<span class="acc-order-sub">Đã hết 15 phút • Đang đối soát hoàn tiền ví...</span>`
-    : `<span class="acc-order-sub">#${escapeHtml(order.orderCode)} • ${escapeHtml(formatDateTime(order.createdAt))}</span>`;
+  const row3 = otp.needsRefundCheck
+    ? `<div class="otp-session-actions"><span class="otp-row3-hint">${otp.isExpired ? 'Hết 15p • Chờ đối soát' : 'Tự hoàn tiền nếu không có mã'}</span>${otp.isExpired ? `<button type="button" class="btn btn-primary otp-row3-btn" data-otp-action="check" data-order-code="${codeAttr}">Hoàn tiền ngay</button>` : `<button type="button" class="btn btn-ghost text-error otp-row3-btn" data-otp-action="cancel" data-order-code="${codeAttr}">Hủy số</button>`}</div>`
+    : '';
 
-  const actionBtns = otp.needsRefundCheck
-    ? `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;"><button type="button" class="btn btn-primary" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">${otp.isExpired ? 'Hoàn tiền ngay' : 'Lấy mã OTP'}</button><button type="button" class="btn btn-ghost text-error" data-otp-action="cancel" data-order-code="${escapeHtml(order.orderCode)}">Hủy số</button></div>`
-    : !otp.otp && !otp.isCancelled ? `<button type="button" class="btn btn-ghost" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">Kiểm tra lại</button>` : '';
-
-  return `<article class="otp-session-card"><div class="otp-session-top"><strong>${escapeHtml(order.productName)}</strong>${statusPill}</div>${phoneRow}${renderNoteSlotHtml(order, noteDrafts)}${otpBox}<div class="otp-session-actions">${countdownHtml}${actionBtns}</div></article>`;
+  return `<article class="otp-session-card"><div class="otp-session-top"><div class="otp-session-title-left"><strong>${escapeHtml(order.productName)}</strong>${noteBtn}</div>${statusPill}</div>${renderNoteEditorHtml(order, noteDrafts)}<div class="otp-session-mid">${midLeft}${midRight}</div>${row3}</article>`;
 }
 
 export function renderOtpSessionsList(state, noteDrafts = new Map()) {
@@ -73,21 +64,38 @@ export function renderOtpSessionsList(state, noteDrafts = new Map()) {
 
   const q = (document.getElementById('otp-session-search')?.value || '').trim().toLowerCase();
   const now = Date.now();
-  const activeStatuses = new Set(['PAID', 'PROCESSING', 'COMPLETED']);
-  const list = (state.orders || [])
+  const recentStatuses = new Set(['PAID', 'PROCESSING', 'COMPLETED']);
+  const filtered = (state.orders || [])
     .map((o) => ({ order: o, otp: parseOtpOrderState(o) }))
     .filter(({ order, otp }) => {
       if (!otp.isOtp) return false;
       const createdMs = Date.parse(order.createdAt);
       const isRecent = !Number.isFinite(createdMs) || now - createdMs <= DAY_MS;
-      const inWindow = otp.isPending || (isRecent && activeStatuses.has(order.status)) || isRecent;
-      if (!inWindow) return false;
+      if (!otp.isPending && !otp.needsRefundCheck && !(isRecent && (recentStatuses.has(order.status) || true))) return false;
+      if (!otp.isPending && !otp.needsRefundCheck && !isRecent) return false;
       return !q || String(otp.phone || '').toLowerCase().includes(q) || String(order.userNote || '').toLowerCase().includes(q);
     });
 
-  wrap.innerHTML = list.length === 0
-    ? `<div class="empty-state">${q ? 'Không tìm thấy phiên thuê phù hợp với SĐT hoặc ghi chú này.' : 'Bạn chưa có phiên thuê OTP nào trong 24 giờ qua. Chọn dịch vụ bên trái để bắt đầu!'}</div>`
-    : list.map(({ order, otp }) => renderSessionCard(order, otp, noteDrafts)).join('');
+  const activeSessions = filtered.filter(({ otp }) => otp.isPending || otp.needsRefundCheck || Boolean(otp.otp));
+  const historySessions = filtered.filter(({ otp }) => !otp.isPending && !otp.needsRefundCheck && !otp.otp);
+
+  const activeHtml = activeSessions.length > 0
+    ? activeSessions.map(({ order, otp }) => renderSessionCard(order, otp, noteDrafts)).join('')
+    : `<div class="empty-state otp-active-empty">${q ? 'Không tìm thấy phiên đang chờ hoặc đã nhận mã khớp từ khóa.' : 'Chưa có phiên nào đang chờ hoặc đã nhận mã.'}</div>`;
+
+  let historyHtml = '';
+  if (historySessions.length > 0) {
+    const isExpanded = Boolean(state.isOtpHistoryExpanded) || Boolean(q);
+    const cap = Math.max(HISTORY_STEP, Number(state.otpHistoryRenderCap) || HISTORY_STEP);
+    const visibleHist = isExpanded ? historySessions.slice(0, cap) : [];
+    const rem = Math.max(0, historySessions.length - visibleHist.length);
+    const bodyHtml = isExpanded
+      ? `<div class="otp-history-accordion-body">${visibleHist.map(({ order, otp }) => renderSessionCard(order, otp, noteDrafts)).join('')}${rem > 0 ? `<button type="button" class="btn btn-ghost otp-history-more-btn" data-otp-history-more="1">Xem thêm (+${Math.min(HISTORY_STEP, rem)})</button>` : ''}</div>`
+      : '';
+    historyHtml = `<div class="otp-history-accordion ${isExpanded ? 'is-open' : ''}"><button type="button" class="otp-history-accordion-header" data-otp-history-toggle="1" aria-expanded="${isExpanded}"><span>📜 Lịch sử thuê số đã hủy / hết hạn (${historySessions.length})</span><span class="otp-history-arrow" aria-hidden="true">▾</span></button>${bodyHtml}</div>`;
+  }
+
+  wrap.innerHTML = `${activeHtml}${historyHtml}`;
 
   liveEditors.forEach((liveEd, code) => {
     const slot = [...wrap.querySelectorAll('[data-note-slot]')].find((el) => el.dataset.noteSlot === code);
@@ -97,4 +105,3 @@ export function renderOtpSessionsList(state, noteDrafts = new Map()) {
     }
   });
 }
-

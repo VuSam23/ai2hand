@@ -253,6 +253,8 @@ export function bindOtpEvents({ state, switchView }) {
   });
 
   sessionsWrap?.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-otp-history-toggle]')) { state.isOtpHistoryExpanded = !state.isOtpHistoryExpanded; return renderOtpSessionsList(state, noteDrafts); }
+    if (e.target.closest('[data-otp-history-more]')) { state.otpHistoryRenderCap = (Number(state.otpHistoryRenderCap) || 20) + 20; return renderOtpSessionsList(state, noteDrafts); }
     const copyBtn = e.target.closest('[data-copy-raw]');
     if (copyBtn) return copyText(copyBtn.dataset.copyRaw, 'mã', copyBtn);
     const actBtn = e.target.closest('[data-otp-action]');
