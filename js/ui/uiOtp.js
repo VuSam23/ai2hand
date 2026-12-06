@@ -79,21 +79,22 @@ export function bindOtpEvents({ state, switchView }) {
       showToast(reRentPhone ? 'Thuê lại số thành công! Đang chờ mã OTP...' : 'Thuê số thành công! Đang chờ mã OTP...', 'success');
     } catch (err) {
       if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
-      if (err?.outOfStock) {
-        const untilIso = err.outOfStockUntil || new Date(Date.now() + 10 * 60 * 1000).toISOString();
-        prod.outOfStockUntil = prod.out_of_stock_until = untilIso;
+      const errMsg = String(err?.message || '');
+      const isOos = Boolean(err?.outOfStock) || (!reRentPhone && /(hết\s*số|ngừng\s*cung\s*cấp|out\s*of\s*stock|no\s*number)/i.test(errMsg));
+      if (isOos) {
+        prod.outOfStockUntil = prod.out_of_stock_until = err?.outOfStockUntil || new Date(Date.now() + 10 * 60 * 1000).toISOString();
         invalidateOtpSortCache();
         const grp = normalizeAppGroupName(prod.name);
         state.expandedOtpGroup = grp;
-        const nextProd = getOtpProducts(state).find((p) => p.id !== prod.id && normalizeAppGroupName(p.name) === grp && !isOtpOutOfStock(p));
+        const nextProd = getOtpProducts(state).find((p) => p.id !== prod.id && normalizeAppGroupName(p.name) === grp && !isOtpOutOfStock(p) && (!state.otpSmsOnly || !/call\s*only/i.test(String(p.name || ''))));
         state.selectedOtpProductId = nextProd ? nextProd.id : prod.id;
         state.otpAllowSelectOos = !nextProd;
         syncServiceAndHistory(false);
         synced = true;
-        showToast(nextProd ? `${prod.name} vừa hết số (đã hoàn tiền). Đã chuyển sang ${nextProd.name}.` : (err.message || `${prod.name} tạm hết số, đã hoàn tiền về ví.`), nextProd ? 'info' : 'error');
+        showToast(nextProd ? `${prod.name} vừa hết số (đã hoàn tiền nếu có). Đã tự động chuyển sang ${nextProd.name}.` : (errMsg || `${prod.name} tạm hết số.`), nextProd ? 'info' : 'error');
       } else {
-        showToast(err.message || 'Không thể thuê số OTP.', 'error');
-        if (/không đủ/i.test(String(err?.message || ''))) await promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
+        showToast(errMsg || 'Không thể thuê số OTP.', 'error');
+        if (/không đủ/i.test(errMsg)) await promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
       }
     } finally {
       if (rerentBtn) { rerentBtn.textContent = 'Thuê lại số này'; rerentBtn.disabled = false; }

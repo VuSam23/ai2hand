@@ -25,15 +25,19 @@ function generateOrderCode(): string {
 }
 
 const isOutOfStockErrorText = (msg: unknown): boolean =>
-  /(hết\s*số|hết\s*sim|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
+  /(hết\s*số|hết\s*sim|ngừng\s*cung\s*cấp|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
 
 async function markProductOutOfStock(svcHeaders: Record<string, string>, productId: string): Promise<string> {
   const until = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  await fetch(`${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(productId)}`, {
-    method: "PATCH",
-    headers: svcHeaders,
-    body: JSON.stringify({ out_of_stock_until: until }),
-  }).catch(() => {});
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(productId)}`, {
+      method: "PATCH",
+      headers: svcHeaders,
+      body: JSON.stringify({ out_of_stock_until: until }),
+    });
+  } catch (err) {
+    console.warn("[rent-otp-wallet markProductOutOfStock]", err);
+  }
   return until;
 }
 
@@ -183,14 +187,17 @@ serve(async (req) => {
       });
       const isOos = !reRentDigits && Boolean(buyRes.outOfStock || isOutOfStockErrorText(buyRes.error));
       const outOfStockUntil = isOos ? await markProductOutOfStock(svcHeaders, String(product.id)) : undefined;
+      const errMsg = isOos
+        ? "Dịch vụ này tạm hết số, vui lòng chọn server khác (hệ thống đã hoàn tiền vào ví)."
+        : (buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.");
       return jsonRes(
         {
           ok: false,
           refunded: refund.ok,
           balance: refund.ok ? refund.balance : deduct.balance,
           ...(isOos ? { outOfStock: true, outOfStockUntil } : {}),
-          message: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
-          error: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
+          message: errMsg,
+          error: errMsg,
         },
         400
       );
