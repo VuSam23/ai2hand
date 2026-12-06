@@ -589,13 +589,9 @@
   }
 }
 
-/* 9. Account Sidebar & 2-Column Topup Layout (>= 900px / 1024px) */
+/* 9. 2-Column Topup Layout (>= 900px) */
 @media (min-width: 900px) {
   .topup-layout { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 1.25rem; }
-}
-
-@media (min-width: 1024px) {
-  .account-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: 1.25rem; }
 }
 
 /* 10. Desktop Product Grid (> 1024px) */

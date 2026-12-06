@@ -87,12 +87,22 @@ export function renderAdminApiProducts(products = []) {
     </table>`;
 }
 
+function setSyncResultBox(type, message) {
+  const box = document.getElementById('sync-provider-result');
+  if (!box) return;
+  box.hidden = false;
+  box.className = `sync-provider-result is-${type}`;
+  box.textContent = message;
+}
+
+let isSyncingProvider = false;
+
 export function bindAdminProviderEvents({ state, refreshCatalogUi }) {
   syncPricingModeUi();
-  document.getElementById('admin-sync-pricing-mode')?.addEventListener('change', syncPricingModeUi);
 
-  document.getElementById('admin-sync-provider-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  const runProviderSync = async () => {
+    if (isSyncingProvider) return;
+    isSyncingProvider = true;
     const rawSource = document.getElementById('admin-sync-source')?.value || 'hupsms|otp';
     const [providerCode = 'hupsms', categoryType = 'otp'] = rawSource.split('|');
     const pricing = getSyncPricingConfig();
@@ -102,19 +112,39 @@ export function bindAdminProviderEvents({ state, refreshCatalogUi }) {
     const prev = span?.textContent || 'Đồng bộ ngay';
     if (btn) btn.disabled = true;
     if (span) span.textContent = 'Đang đồng bộ...';
+    setSyncResultBox('loading', 'Đang kết nối HupSMS và tải danh sách dịch vụ...');
 
     try {
       const res = await adminSyncProviderServices({ providerCode, categoryType, ...pricing });
       state.products = await fetchProducts();
       refreshCatalogUi();
-      const lockNote = res.locked > 0 ? ` • ${res.locked} giữ giá cố định` : '';
-      showToast(`Đồng bộ xong: +${res.added} mới • ${res.updated} cập nhật • ${res.disabled} tạm tắt${lockNote}.`, 'success');
+      const lockNote = res.locked > 0 ? `, ${res.locked} giữ giá cố định` : '';
+      const msg = `Đồng bộ thành công: +${res.added} dịch vụ mới, ${res.updated} đã cập nhật, ${res.disabled} tạm tắt${lockNote}.`;
+      setSyncResultBox('success', msg);
+      showToast(msg, 'success');
     } catch (err) {
-      showToast(err.message || 'Không thể đồng bộ dịch vụ từ nguồn API.', 'error');
+      const rawMsg = err?.message || 'Không thể đồng bộ dịch vụ từ nguồn API.';
+      const errMsg = `Lỗi đồng bộ: ${rawMsg} (Kiểm tra HUPSMS_API_KEY trong Supabase Secrets hoặc trạng thái deploy Edge Function sync-provider-services).`;
+      setSyncResultBox('error', errMsg);
+      showToast(rawMsg, 'error');
     } finally {
+      isSyncingProvider = false;
       if (span) span.textContent = prev;
       if (btn) btn.disabled = false;
     }
+  };
+
+  const adminView = document.getElementById('view-admin');
+  adminView?.addEventListener('change', (e) => {
+    if (e.target.id === 'admin-sync-pricing-mode') syncPricingModeUi();
+  });
+  adminView?.addEventListener('submit', (e) => {
+    if (e.target.id !== 'admin-sync-provider-form') return;
+    e.preventDefault();
+    runProviderSync();
+  });
+  adminView?.addEventListener('click', (e) => {
+    if (e.target.closest('#admin-sync-submit-btn')) return runProviderSync();
   });
 
   document.getElementById('admin-api-products-list')?.addEventListener('click', async (e) => {

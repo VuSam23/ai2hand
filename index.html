@@ -18,10 +18,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tokens.css?v=20261207" />
-  <link rel="stylesheet" href="./css/components.css?v=20261207" />
-  <link rel="stylesheet" href="./css/style.css?v=20261207" />
-  <link rel="stylesheet" href="./css/mobile.css?v=20261207" />
+  <link rel="stylesheet" href="./css/tokens.css?v=20261207c" />
+  <link rel="stylesheet" href="./css/components.css?v=20261207c" />
+  <link rel="stylesheet" href="./css/style.css?v=20261207c" />
+  <link rel="stylesheet" href="./css/mobile.css?v=20261207c" />
 </head>
 <body>
   <!-- SVG Sprite nhẹ -->
@@ -178,27 +178,81 @@
           <svg class="icon text-primary" aria-hidden="true"><use href="#icon-filter" /></svg>
           <span>Lọc</span>
         </button>
-        <button
-          type="button"
-          class="header-avatar-btn"
-          data-tab="account"
-          data-view="account"
-          title="Tài khoản của tôi"
-          aria-label="Tài khoản của tôi"
-        >
-          <span id="header-user-guest" class="header-user-guest">
-            <svg class="icon" aria-hidden="true"><use href="#icon-user" /></svg>
-            <span class="header-login-label">Đăng nhập</span>
-          </span>
-          <span id="header-user-profile" class="header-user-profile" hidden>
-            <span class="header-user-avatar-wrap">
-              <span id="header-user-initial" class="header-user-initial">U</span>
-              <span class="header-user-online-dot" aria-hidden="true"></span>
+        <div class="header-user-menu" id="header-user-menu">
+          <button
+            type="button"
+            id="header-avatar-btn"
+            class="header-avatar-btn"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="user-profile-dropdown"
+            title="Tài khoản của tôi"
+            aria-label="Tài khoản của tôi"
+          >
+            <span id="header-user-guest" class="header-user-guest">
+              <svg class="icon" aria-hidden="true"><use href="#icon-user" /></svg>
+              <span class="header-login-label">Đăng nhập</span>
             </span>
-            <span id="header-user-name" class="header-user-name">user</span>
-            <svg class="icon header-chevron-icon" aria-hidden="true"><use href="#icon-chevron-down" /></svg>
-          </span>
-        </button>
+            <span id="header-user-profile" class="header-user-profile" hidden>
+              <span class="header-user-avatar-wrap">
+                <span id="header-user-initial" class="header-user-initial">U</span>
+                <span class="header-user-online-dot" aria-hidden="true"></span>
+              </span>
+              <span id="header-user-name" class="header-user-name">user</span>
+              <svg class="icon header-chevron-icon" aria-hidden="true"><use href="#icon-chevron-down" /></svg>
+            </span>
+          </button>
+
+          <div id="user-profile-dropdown" class="user-profile-dropdown" role="menu" aria-label="Menu tài khoản" hidden>
+            <div class="profile-dropdown-head">
+              <span id="dropdown-user-avatar" class="profile-dropdown-avatar">U</span>
+              <div class="profile-dropdown-meta">
+                <strong id="dropdown-user-name">Người dùng</strong>
+                <span id="dropdown-user-email">Chưa đăng nhập</span>
+              </div>
+            </div>
+
+            <div class="profile-dropdown-group" id="header-admin-menu" hidden>
+              <div class="profile-dropdown-label">QUẢN TRỊ</div>
+              <button type="button" class="profile-dropdown-item is-active" data-admin-tab="stats" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
+                <span>Thống kê &amp; Doanh thu</span>
+              </button>
+              <button type="button" class="profile-dropdown-item" data-admin-tab="products" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-store" /></svg>
+                <span>Sản phẩm &amp; Giá</span>
+              </button>
+              <button type="button" class="profile-dropdown-item" data-admin-tab="inventory" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-edit" /></svg>
+                <span>Nhập &amp; Quản lý Kho</span>
+              </button>
+              <button type="button" class="profile-dropdown-item" data-admin-tab="providers" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+                <span>Nguồn API &amp; Đồng bộ</span>
+              </button>
+              <button type="button" class="profile-dropdown-item" data-admin-tab="orders" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-shield" /></svg>
+                <span>Đơn hàng &amp; Voucher</span>
+              </button>
+            </div>
+
+            <div class="profile-dropdown-group">
+              <div class="profile-dropdown-label">CÁ NHÂN</div>
+              <button type="button" class="profile-dropdown-item" data-tab="account" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-user" /></svg>
+                <span>Đơn hàng của tôi</span>
+              </button>
+              <button type="button" class="profile-dropdown-item" data-tab="topup" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-key" /></svg>
+                <span>Nạp tiền vào ví</span>
+              </button>
+              <button type="button" class="profile-dropdown-item is-danger" id="admin-logout-btn" role="menuitem">
+                <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
+                <span>Đăng xuất</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </header>
@@ -874,58 +928,22 @@
          VIEW 4B: BẢNG ĐIỀU KHIỂN ADMIN (#view-admin)
          ================================================================ -->
     <section id="view-admin" class="tab-view" aria-labelledby="admin-heading" hidden>
-      <div class="account-layout">
-        <!-- LEFT SIDEBAR ADMIN -->
-        <aside class="account-sidebar" aria-label="Menu quản trị">
-          <div class="user-quick-card">
-            <div class="user-avatar">AD</div>
-            <div class="user-quick-info">
-              <h2>Quản trị viên</h2>
-              <p id="admin-auth-status">Đang kiểm tra phiên đăng nhập...</p>
-            </div>
+      <div class="admin-workspace">
+        <div class="admin-topbar-strip">
+          <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <strong>Quản trị hệ thống</strong>
+            <span class="acc-order-sub" id="admin-auth-status">Đang kiểm tra phiên đăng nhập...</span>
           </div>
+          <div id="admin-topbar-tabs" class="admin-topbar-tabs" role="tablist" aria-label="Điều hướng quản trị">
+            <button type="button" class="admin-topbar-tab is-active" data-admin-tab="stats" role="tab">Thống kê &amp; Doanh thu</button>
+            <button type="button" class="admin-topbar-tab" data-admin-tab="products" role="tab">Sản phẩm &amp; Giá</button>
+            <button type="button" class="admin-topbar-tab" data-admin-tab="inventory" role="tab">Nhập &amp; Quản lý Kho</button>
+            <button type="button" class="admin-topbar-tab" data-admin-tab="providers" role="tab">Nguồn API &amp; Đồng bộ</button>
+            <button type="button" class="admin-topbar-tab" data-admin-tab="orders" role="tab">Đơn hàng &amp; Voucher</button>
+          </div>
+        </div>
 
-          <nav class="account-nav" id="admin-sidebar-nav" aria-label="Điều hướng quản trị">
-            <button type="button" class="account-nav-item is-active" data-admin-tab="stats">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-receipt" /></svg>
-                <span>Thống kê &amp; Doanh thu</span>
-              </span>
-            </button>
-            <button type="button" class="account-nav-item" data-admin-tab="products">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-store" /></svg>
-                <span>Sản phẩm &amp; Giá</span>
-              </span>
-            </button>
-            <button type="button" class="account-nav-item" data-admin-tab="inventory">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-edit" /></svg>
-                <span>Nhập &amp; Quản lý Kho</span>
-              </span>
-            </button>
-            <button type="button" class="account-nav-item" data-admin-tab="providers">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
-                <span>Nguồn API &amp; Đồng bộ</span>
-              </span>
-            </button>
-            <button type="button" class="account-nav-item" data-admin-tab="orders">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-shield" /></svg>
-                <span>Đơn hàng &amp; Voucher</span>
-              </span>
-            </button>
-            <button type="button" class="account-nav-item text-error" id="admin-logout-btn">
-              <span class="account-nav-label">
-                <svg class="icon" aria-hidden="true"><use href="#icon-close" /></svg>
-                <span>Đăng xuất Admin</span>
-              </span>
-            </button>
-          </nav>
-        </aside>
-
-        <!-- RIGHT MAIN CONTENT ADMIN -->
+        <!-- FULL-WIDTH MAIN CONTENT ADMIN -->
         <div class="account-main">
           <!-- Tab 1: Thống kê & Doanh thu -->
           <div id="admin-tab-stats">
@@ -1215,10 +1233,11 @@
                   </div>
                 </div>
 
-                <button type="submit" id="admin-sync-submit-btn" class="btn btn-primary">
+                <button type="button" id="admin-sync-submit-btn" class="btn btn-primary">
                   <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
                   <span>Đồng bộ ngay</span>
                 </button>
+                <div id="sync-provider-result" class="sync-provider-result" role="status" aria-live="polite" hidden></div>
               </form>
             </article>
 
@@ -1538,6 +1557,6 @@
   <script type="module" src="./js/ui/uiAdminStats.js"></script>
   <script type="module" src="./js/ui/uiAdminRender.js"></script>
   <script type="module" src="./js/ui/uiAdmin.js"></script>
-  <script type="module" src="./js/app.js?v=20261207"></script>
+  <script type="module" src="./js/app.js?v=20261207c"></script>
 </body>
 </html>

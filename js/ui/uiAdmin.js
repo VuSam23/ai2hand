@@ -17,11 +17,13 @@ export { renderAdminOrders, renderAdminPromos, renderAdminView, switchAdminTab }
 const isNoCredAccountType = (type) => type === 'Dùng chung' || type === 'Nâng cấp chính chủ';
 
 export function bindAdminEvents({ state, refreshCatalogUi, refreshAccountData }) {
-  document.getElementById('admin-sidebar-nav')?.addEventListener('click', (e) => {
-    const tabBtn = e.target.closest('[data-admin-tab]');
-    if (!tabBtn) return;
-    switchAdminTab(tabBtn.dataset.adminTab);
-    if (tabBtn.dataset.adminTab === 'inventory') refreshAdminKeys(state);
+  ['header-admin-menu', 'admin-topbar-tabs'].forEach((navId) => {
+    document.getElementById(navId)?.addEventListener('click', (e) => {
+      const tabBtn = e.target.closest('[data-admin-tab]');
+      if (!tabBtn) return;
+      switchAdminTab(tabBtn.dataset.adminTab);
+      if (tabBtn.dataset.adminTab === 'inventory') refreshAdminKeys(state);
+    });
   });
 
   const renderImagePreview = (url = '', boxId = 'admin-image-preview', fallback = 'IMG') => {

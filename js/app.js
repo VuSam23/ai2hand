@@ -7,10 +7,10 @@ import { showToast } from './ui/uiCommon.js';
 import { renderProductDetail, renderProductGrid, getCheapestVariant } from './ui/uiStore.js';
 import { renderCategories, closeFilterDropdowns, syncFilterToolbarUi, bindStoreFilterEvents } from './ui/uiStoreFilters.js';
 import { openCheckoutModal, closeCheckoutModal, bindCheckoutEvents, handlePaymentReturnUrl } from './ui/uiCheckout.js';
-import { syncAuthNavUi, renderAccountView } from './ui/uiAccount.js';
+import { syncAuthNavUi, renderAccountView, closeProfileDropdown, toggleProfileDropdown } from './ui/uiAccount.js';
 import { syncWalletUi, bindWalletEvents, renderTopupView, stopTopupWatchers } from './ui/uiWallet.js';
 import { renderOtpView, bindOtpEvents } from './ui/uiOtp.js';
-import { renderAdminView, bindAdminEvents } from './ui/uiAdmin.js';
+import { renderAdminView, bindAdminEvents, switchAdminTab } from './ui/uiAdmin.js';
 import { bindAccountAndAdminEvents, handlePasswordRecoveryHash } from './ui/handlersAccount.js';
 
 const state = {
@@ -155,14 +155,28 @@ function startCheckout(productId, variantOverride = null) {
 
 function bindEvents() {
   document.addEventListener('click', (e) => {
+    if (e.target.closest('#header-avatar-btn')) {
+      if (!isUserLoggedIn()) { closeProfileDropdown(); return switchView('admin-login'); }
+      return toggleProfileDropdown();
+    }
+    if (!e.target.closest('#header-user-menu')) closeProfileDropdown();
+    const adminTabBtn = e.target.closest('#header-admin-menu [data-admin-tab]');
+    if (adminTabBtn) {
+      closeProfileDropdown();
+      switchAdminTab(adminTabBtn.dataset.adminTab);
+      return switchView('admin');
+    }
     const tabTrigger = e.target.closest('[data-tab], [data-view]');
     if (!tabTrigger) return;
     if (tabTrigger.tagName === 'A') e.preventDefault();
+    closeProfileDropdown();
     switchView(tabTrigger.dataset.tab || tabTrigger.dataset.view);
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && document.getElementById('checkout-qr-step')?.hidden !== false) closeCheckoutModal();
+    if (e.key !== 'Escape') return;
+    closeProfileDropdown();
+    if (document.getElementById('checkout-qr-step')?.hidden !== false) closeCheckoutModal();
   });
 
   document.getElementById('back-to-home-btn')?.addEventListener('click', () => {

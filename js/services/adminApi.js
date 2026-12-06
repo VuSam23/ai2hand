@@ -199,7 +199,7 @@ export async function callAdminEndpoint(fnName, rawBody = {}, timeoutMs = 8000) 
   if (res.status === 403) {
     throw new Error(`Tài khoản ${body.email || session.email} không có quyền Admin trên máy chủ.`);
   }
-  if (!res.ok || body.ok === false) throw new Error(body.error || `Admin API Error (${res.status})`);
+  if (!res.ok || body.ok === false) throw new Error(body.error || body.message || `Admin API Error (${res.status})`);
   return body;
 }
 

@@ -19,7 +19,7 @@ export function switchAdminTab(tabKey = 'stats') {
     const panel = document.getElementById(`admin-tab-${key}`);
     if (panel) panel.hidden = key !== nextTab;
   });
-  document.querySelectorAll('#admin-sidebar-nav [data-admin-tab]').forEach((btn) => {
+  document.querySelectorAll('[data-admin-tab]').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.adminTab === nextTab);
   });
 }

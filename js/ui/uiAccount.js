@@ -6,12 +6,34 @@ import { parseOtpOrderState } from '../services/otpApi.js';
 import { formatVnd, escapeHtml, formatDateTime, getInitials } from './uiCommon.js';
 import { isPrebuiltAccountOrder, renderPrebuiltAccountGuideHtml, maskCredentialText } from './uiPrebuiltGuide.js';
 
+export function closeProfileDropdown() {
+  const wrap = document.getElementById('header-user-menu');
+  const btn = document.getElementById('header-avatar-btn');
+  const menu = document.getElementById('user-profile-dropdown');
+  wrap?.classList.remove('is-open');
+  btn?.setAttribute('aria-expanded', 'false');
+  if (menu) menu.hidden = true;
+}
+
+export function toggleProfileDropdown() {
+  const wrap = document.getElementById('header-user-menu');
+  const btn = document.getElementById('header-avatar-btn');
+  const menu = document.getElementById('user-profile-dropdown');
+  if (!menu) return;
+  const open = menu.hidden;
+  wrap?.classList.toggle('is-open', open);
+  btn?.setAttribute('aria-expanded', String(open));
+  menu.hidden = !open;
+}
+
 export function syncAuthNavUi() {
   const isAdmin = isAdminLoggedIn();
   const isLoggedIn = isUserLoggedIn();
   const session = getAdminSession();
   const adminGrp = document.getElementById('sidebar-admin-group');
   if (adminGrp) adminGrp.hidden = !isAdmin;
+  const headerAdminMenu = document.getElementById('header-admin-menu');
+  if (headerAdminMenu) headerAdminMenu.hidden = !isAdmin;
   document.querySelectorAll('[data-tab="admin"]').forEach((btn) => {
     btn.hidden = !isAdmin;
   });
@@ -23,16 +45,24 @@ export function syncAuthNavUi() {
   const profileEl = document.getElementById('header-user-profile');
   const initialEl = document.getElementById('header-user-initial');
   const nameEl = document.getElementById('header-user-name');
+  const dropAvatar = document.getElementById('dropdown-user-avatar');
+  const dropName = document.getElementById('dropdown-user-name');
+  const dropEmail = document.getElementById('dropdown-user-email');
   const accountBtn = document.querySelector('.header-avatar-btn');
   if (accountBtn) accountBtn.classList.toggle('is-logged-in', isLoggedIn);
   if (guestEl) guestEl.hidden = isLoggedIn;
   if (profileEl) profileEl.hidden = !isLoggedIn;
+  if (!isLoggedIn) closeProfileDropdown();
   if (isLoggedIn) {
     const email = String(session?.email || '').trim();
     const shortName = email.includes('@') ? email.split('@')[0] : String(session?.name || 'User').trim();
     const initialSource = shortName || email || session?.name || 'U';
-    if (initialEl) initialEl.textContent = initialSource.charAt(0).toUpperCase();
+    const initialChar = initialSource.charAt(0).toUpperCase();
+    if (initialEl) initialEl.textContent = initialChar;
     if (nameEl) nameEl.textContent = shortName;
+    if (dropAvatar) dropAvatar.textContent = initialChar;
+    if (dropName) dropName.textContent = isAdmin ? 'Quản trị viên' : (session?.name || shortName);
+    if (dropEmail) dropEmail.textContent = email || 'Đã đăng nhập';
   }
 }
 
