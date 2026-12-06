@@ -24,6 +24,19 @@ function generateOrderCode(): string {
   return `OTP${suffix}`;
 }
 
+const isOutOfStockErrorText = (msg: unknown): boolean =>
+  /(hết\s*số|hết\s*sim|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
+
+async function markProductOutOfStock(svcHeaders: Record<string, string>, productId: string): Promise<string> {
+  const until = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  await fetch(`${SUPABASE_URL}/rest/v1/products?id=eq.${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    headers: svcHeaders,
+    body: JSON.stringify({ out_of_stock_until: until }),
+  }).catch(() => {});
+  return until;
+}
+
 function resolveOtpUnitPrice(product: Record<string, unknown>): number {
   const vpRaw = product.variant_prices && typeof product.variant_prices === "object"
     ? (product.variant_prices as Record<string, unknown>)
@@ -88,7 +101,17 @@ serve(async (req) => {
 
     const avail = await adapter.checkAvailability(cfg, 1);
     if (!avail.available) {
-      return jsonRes({ ok: false, error: avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau." }, 400);
+      const isOos = !reRentDigits && Boolean(avail.outOfStock || isOutOfStockErrorText(avail.reason));
+      const outOfStockUntil = isOos ? await markProductOutOfStock(svcHeaders, String(product.id)) : undefined;
+      return jsonRes(
+        {
+          ok: false,
+          ...(isOos ? { outOfStock: true, outOfStockUntil } : {}),
+          message: avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau.",
+          error: avail.reason || "Dịch vụ tạm hết số, vui lòng thử lại sau.",
+        },
+        400
+      );
     }
     const cost = Math.max(0, Math.round(Number(avail.currentCost ?? baseCfg.cost_price ?? 0)));
     if (cost > 0 && unitPrice < cost) {
@@ -158,11 +181,14 @@ serve(async (req) => {
         ref: orderCode,
         note: `Hoàn tiền thuê OTP lỗi (#${orderCode})`,
       });
+      const isOos = !reRentDigits && Boolean(buyRes.outOfStock || isOutOfStockErrorText(buyRes.error));
+      const outOfStockUntil = isOos ? await markProductOutOfStock(svcHeaders, String(product.id)) : undefined;
       return jsonRes(
         {
           ok: false,
           refunded: refund.ok,
           balance: refund.ok ? refund.balance : deduct.balance,
+          ...(isOos ? { outOfStock: true, outOfStockUntil } : {}),
           message: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
           error: buyRes.error || "Không thể thuê số lúc này, hệ thống đã hoàn tiền vào ví.",
         },

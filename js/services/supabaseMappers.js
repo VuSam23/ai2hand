@@ -64,6 +64,11 @@ export function normalizeProduct(row, stockInfoMap = new Map()) {
   const manualTotal = fulfillmentType === 'external_api' ? 0 : Object.values(manualStocks).reduce((sum, v) => sum + v, 0);
   const imageUrl = String(row.image_url || '').trim();
   const rawDetailImageUrl = String(row.detail_image_url || row.banner_url || '').trim();
+  const rawStockCount = row.stock_count ?? row.stockCount;
+  const stockCount = rawStockCount !== undefined && rawStockCount !== null && rawStockCount !== '' && Number.isFinite(Number(rawStockCount))
+    ? Math.max(0, Math.round(Number(rawStockCount)))
+    : null;
+  const outOfStockUntil = row.out_of_stock_until || row.outOfStockUntil ? String(row.out_of_stock_until || row.outOfStockUntil) : null;
   return {
     id,
     name: row.name,
@@ -72,6 +77,8 @@ export function normalizeProduct(row, stockInfoMap = new Map()) {
     price,
     strikePrice: Math.round(price * 1.3),
     stock: isActive ? autoTotal + manualTotal : 0,
+    stockCount,
+    outOfStockUntil,
     variantStocks: isActive ? variantStocks : {},
     variantPrices,
     manualStocks: isActive && fulfillmentType !== 'external_api' ? manualStocks : {},

@@ -2,13 +2,17 @@
  * js/ui/uiOtpRender.js — Render danh sách dịch vụ OTP, danh bạ số đã thuê & phiên thuê số
  */
 import { isUserLoggedIn } from '../services/adminApi.js';
-import { isOtpProduct, parseOtpOrderState, getCachedOtpPopularity, sortOtpProductsByPopularity, extractOtpAppKey, buildOtpAppStats } from '../services/otpApi.js';
+import { isOtpProduct, isOtpOutOfStock, parseOtpOrderState, getCachedOtpPopularity, sortOtpProductsByPopularity, extractOtpAppKey, buildOtpAppStats } from '../services/otpApi.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
 import { formatVnd, escapeHtml, formatDateTime } from './uiCommon.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const OTP_SERVICE_RENDER_CAP = 50;
+let sortCache = { products: null, len: -1, popMap: null, mode: '', expAt: 0, list: [] };
 
 const getOtpPrice = (p) => getCheapestVariant(p).price || Number(p?.price) || 0;
+
+export function invalidateOtpSortCache() { sortCache.products = null; }
 
 function formatServerLabel(rawServer) {
   const s = String(rawServer ?? '').trim().replace(/^server\s+/i, '').trim();
@@ -16,12 +20,27 @@ function formatServerLabel(rawServer) {
 }
 
 export function getOtpProducts(state) {
-  const list = (state.products || []).filter((p) => p.isActive === true && isOtpProduct(p));
-  return sortOtpProductsByPopularity(list, state.otpPopularity || getCachedOtpPopularity(), state.otpSortMode || 'anchor', getOtpPrice);
+  const products = state.products || [];
+  const popMap = state.otpPopularity || getCachedOtpPopularity();
+  const mode = state.otpSortMode || 'anchor';
+  const nowMs = Date.now();
+  const expired = sortCache.expAt > 0 && nowMs >= sortCache.expAt;
+  if (!expired && sortCache.products === products && sortCache.len === products.length && sortCache.popMap === popMap && sortCache.mode === mode) {
+    return sortCache.list;
+  }
+  const list = products.filter((p) => p.isActive === true && isOtpProduct(p));
+  const sorted = sortOtpProductsByPopularity(list, popMap, mode, getOtpPrice);
+  let nextExp = 0;
+  for (const p of sorted) {
+    const ms = Date.parse(p.outOfStockUntil || p.out_of_stock_until || '');
+    if (Number.isFinite(ms) && ms > nowMs && (!nextExp || ms < nextExp)) nextExp = ms;
+  }
+  sortCache = { products, len: products.length, popMap, mode, expAt: nextExp, list: sorted };
+  return sorted;
 }
 
 export function getSelectedOtpProduct(state, otpProducts) {
-  return otpProducts.find((p) => p.id === state.selectedOtpProductId) || otpProducts[0] || null;
+  return otpProducts.find((p) => p.id === state.selectedOtpProductId) || otpProducts.find((p) => !isOtpOutOfStock(p)) || null;
 }
 
 const cleanServiceName = (raw = '') => String(raw || 'Dịch vụ OTP').split('•')[0].trim() || 'Dịch vụ OTP';
@@ -104,20 +123,7 @@ export function renderRentedDirectory(state, activeService = 'all') {
     const head = e.phone.length > 3 ? e.phone.slice(0, -3) : '';
     const tail = e.phone.slice(-3);
     const relTime = formatRelativeTime(e.createdAt);
-    return `
-      <div class="otp-rented-item">
-        <div class="otp-rented-left">
-          <div class="otp-rented-top">
-            <span class="otp-rented-phone">${escapeHtml(head)}<strong class="otp-phone-tail">${escapeHtml(tail)}</strong></span>
-            <span class="otp-rented-svc-badge">${escapeHtml(e.serviceName)}</span>
-          </div>
-          <div class="otp-rented-meta">
-            ${e.userNote ? `<span class="otp-rented-note">📝 ${escapeHtml(e.userNote)}</span>` : ''}
-            ${relTime ? `<span>${escapeHtml(relTime)}</span>` : ''}
-          </div>
-        </div>
-        <button type="button" class="btn-rerent-item" data-phone="${escapeHtml(e.phone)}" data-product-id="${escapeHtml(e.productId)}" data-order-code="${escapeHtml(e.orderCode)}">Thuê lại</button>
-      </div>`;
+    return `<div class="otp-rented-item"><div class="otp-rented-left"><div class="otp-rented-top"><span class="otp-rented-phone">${escapeHtml(head)}<strong class="otp-phone-tail">${escapeHtml(tail)}</strong></span><span class="otp-rented-svc-badge">${escapeHtml(e.serviceName)}</span></div><div class="otp-rented-meta">${e.userNote ? `<span class="otp-rented-note">📝 ${escapeHtml(e.userNote)}</span>` : ''}${relTime ? `<span>${escapeHtml(relTime)}</span>` : ''}</div></div><button type="button" class="btn-rerent-item" data-phone="${escapeHtml(e.phone)}" data-product-id="${escapeHtml(e.productId)}" data-order-code="${escapeHtml(e.orderCode)}">Thuê lại</button></div>`;
   }).join('');
   return currentTab;
 }
@@ -129,54 +135,68 @@ export function renderOtpServiceList(state, otpProducts, { autoSelectFirst = fal
   const rerentBtn = document.getElementById('otp-rerent-btn');
   if (!listEl) return;
 
+  const nowMs = Date.now();
   const q = (document.getElementById('otp-service-search')?.value || '').trim().toLowerCase();
   const popMap = state.otpPopularity || getCachedOtpPopularity();
   const rankById = new Map(otpProducts.map((p, idx) => [p.id, idx]));
   const filtered = otpProducts.filter((p) => {
     if (state.otpSmsOnly && /call\s*only/i.test(String(p.name || ''))) return false;
+    if (state.otpInStockOnly && isOtpOutOfStock(p, nowMs)) return false;
     return !q || p.name.toLowerCase().includes(q) || String(p.providerConfig?.server ?? '').toLowerCase().includes(q);
   });
   const appStats = buildOtpAppStats(filtered, popMap, getOtpPrice);
-
-  if (autoSelectFirst || !state.selectedOtpProductId || !filtered.some((p) => p.id === state.selectedOtpProductId)) {
-    state.selectedOtpProductId = filtered[0]?.id || null;
+  const prevSel = filtered.find((p) => p.id === state.selectedOtpProductId) || null;
+  const firstAvail = filtered.find((p) => !isOtpOutOfStock(p, nowMs)) || null;
+  if (autoSelectFirst || !prevSel || (!state.otpAllowSelectOos && isOtpOutOfStock(prevSel, nowMs) && firstAvail)) {
+    state.selectedOtpProductId = firstAvail?.id || null;
   }
+  state.otpAllowSelectOos = false;
   const selected = filtered.find((p) => p.id === state.selectedOtpProductId) || null;
+  const limit = Math.max(OTP_SERVICE_RENDER_CAP, Number(state.otpServiceRenderLimit) || OTP_SERVICE_RENDER_CAP);
+  const visible = filtered.slice(0, limit);
+  const remaining = Math.max(0, filtered.length - visible.length);
+  const limitNoteHtml = remaining > 0
+    ? `<div class="otp-list-limit-note"><span>Đang hiển thị <strong>${visible.length}</strong> / <strong>${filtered.length}</strong> dịch vụ — gõ tên ứng dụng để lọc chính xác hơn.</span><button type="button" class="btn btn-ghost otp-show-more-btn" data-otp-show-more="1">Xem thêm (+${Math.min(OTP_SERVICE_RENDER_CAP, remaining)})</button></div>`
+    : '';
 
   listEl.innerHTML = filtered.length === 0
     ? '<div class="empty-state">Chưa có dịch vụ thuê OTP phù hợp.</div>'
-    : filtered.map((p) => {
+    : `${visible.map((p) => {
         const price = getOtpPrice(p);
         const srv = formatServerLabel(p.providerConfig?.server);
         const isSel = selected?.id === p.id;
+        const oos = isOtpOutOfStock(p, nowMs);
         const rankIdx = rankById.get(p.id) ?? 999;
         const rentCount = Math.max(0, Number(popMap?.[p.id] || 0));
-        const isCall = /call\s*only/i.test(String(p.name || ''));
         const stat = appStats.get(extractOtpAppKey(p.name));
         const hasRange = Boolean(stat && stat.count >= 2 && stat.maxPrice > stat.minPrice);
-        const anchorBadge = hasRange && price === stat.maxPrice ? '<span class="otp-pos-badge is-anchor">👑 Tỷ lệ cao</span>' : '';
-        const savingBadge = hasRange && price === stat.minPrice ? '<span class="otp-pos-badge is-saving">Tiết kiệm</span>' : '';
-        const callBadge = isCall ? '<span class="otp-pos-badge is-call">Call Only</span>' : '';
-        const countBadge = rankIdx < 8 && rentCount >= 5 ? `<span class="otp-pop-badge is-count">Đã thuê ${rentCount} lượt</span>` : '';
-        return `
-          <button type="button" class="otp-service-item ${isSel ? 'is-selected' : ''}" data-otp-product-id="${escapeHtml(p.id)}" role="option" aria-selected="${isSel}">
-            <span class="otp-service-meta">
-              <span class="otp-service-title-row"><span class="otp-service-name">${escapeHtml(p.name)}</span>${anchorBadge}${savingBadge}${callBadge}${countBadge}</span>
-              <span class="otp-service-sub">${escapeHtml(srv)} • ID ${escapeHtml(String(p.providerConfig?.serviceId ?? '—'))}</span>
-            </span>
-            <strong class="otp-service-price">${formatVnd(price)}</strong>
-          </button>`;
-      }).join('');
+        const badges = [
+          oos ? '<span class="otp-pos-badge is-oos">Hết số</span>' : '',
+          hasRange && price === stat.maxPrice ? '<span class="otp-pos-badge is-anchor">👑 Tỷ lệ cao</span>' : '',
+          hasRange && price === stat.minPrice ? '<span class="otp-pos-badge is-saving">Tiết kiệm</span>' : '',
+          /call\s*only/i.test(String(p.name || '')) ? '<span class="otp-pos-badge is-call">Call Only</span>' : '',
+          rankIdx < 8 && rentCount >= 5 ? `<span class="otp-pop-badge is-count">Đã thuê ${rentCount} lượt</span>` : '',
+        ].join('');
+        return `<button type="button" class="otp-service-item ${isSel ? 'is-selected' : ''} ${oos ? 'is-out-of-stock' : ''}" data-otp-product-id="${escapeHtml(p.id)}" role="option" aria-selected="${isSel}"><span class="otp-service-meta"><span class="otp-service-title-row"><span class="otp-service-name">${escapeHtml(p.name)}</span>${badges}</span><span class="otp-service-sub">${escapeHtml(srv)} • ID ${escapeHtml(String(p.providerConfig?.serviceId ?? '—'))}</span></span><strong class="otp-service-price">${formatVnd(price)}</strong></button>`;
+      }).join('')}${limitNoteHtml}`;
 
   if (sumEl && rentBtn) {
+    const rentSpan = rentBtn.querySelector('span');
+    const selOos = Boolean(selected && isOtpOutOfStock(selected, nowMs));
     if (!selected) {
-      sumEl.hidden = true; rentBtn.disabled = true; if (rerentBtn) rerentBtn.disabled = true;
+      sumEl.hidden = true;
+      rentBtn.disabled = true;
+      if (rentSpan) rentSpan.textContent = filtered.length > 0 ? 'Tạm hết số' : 'Thuê số ngay (Trừ ví)';
+      if (rerentBtn) rerentBtn.disabled = true;
     } else {
       const price = getCheapestVariant(selected).price || selected.price;
+      const appKey = extractOtpAppKey(selected.name);
+      const hasAltInStock = selOos && otpProducts.some((p) => p.id !== selected.id && extractOtpAppKey(p.name) === appKey && !isOtpOutOfStock(p, nowMs));
       sumEl.hidden = false;
-      sumEl.innerHTML = `<span>Đã chọn: <strong>${escapeHtml(selected.name)}</strong> (${escapeHtml(state.selectedOtpNetwork || 'Ngẫu nhiên')})</span><strong>${formatVnd(price)}</strong>`;
-      rentBtn.disabled = price < 1000;
-      if (rerentBtn) rerentBtn.disabled = price < 1000;
+      sumEl.innerHTML = `<span>Đã chọn: <strong>${escapeHtml(selected.name)}</strong> (${escapeHtml(state.selectedOtpNetwork || 'Ngẫu nhiên')})${selOos ? ' • <strong style="color:#b91c1c;">Tạm hết số</strong>' : ''}</span><strong>${formatVnd(price)}</strong>`;
+      rentBtn.disabled = selOos || price < 1000;
+      if (rentSpan) rentSpan.textContent = selOos ? (hasAltInStock ? 'Tạm hết số (Chọn server khác)' : 'Tạm hết số') : 'Thuê số ngay (Trừ ví)';
+      if (rerentBtn) rerentBtn.disabled = selOos || price < 1000;
     }
   }
 }
@@ -204,21 +224,14 @@ function renderNoteSlotHtml(order, noteDrafts) {
 }
 
 function renderSessionCard(order, otp, noteDrafts) {
-  const statusPill = otp.isCancelled
-    ? '<span class="otp-status-pill is-cancelled">Đã hủy số</span>'
+  const statusPill = otp.isCancelled ? '<span class="otp-status-pill is-cancelled">Đã hủy số</span>'
     : otp.otp ? '<span class="otp-status-pill is-received">Đã nhận OTP</span>'
     : otp.isExpired ? '<span class="otp-status-pill is-expired">Hết hạn</span>'
     : '<span class="otp-status-pill is-waiting"><span class="pulse-dot" aria-hidden="true"></span>Đang chờ OTP</span>';
 
   const canReRent = Boolean(otp.phone && (otp.otp || otp.isExpired));
   const phoneRow = otp.phone
-    ? `<div class="otp-phone-row">
-         <div><div class="acc-order-sub">Số điện thoại nhận mã</div><span class="otp-phone-big">${escapeHtml(otp.phone)}</span></div>
-         <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
-           <button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.phone)}" title="Sao chép SĐT"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy SĐT</span></button>
-           ${canReRent ? `<button type="button" class="copy-btn otp-rerent-inline-btn" data-otp-action="rerent" data-order-code="${escapeHtml(order.orderCode)}" data-product-id="${escapeHtml(order.productId || '')}" data-phone="${escapeHtml(otp.phone)}" title="Thuê lại số này">Thuê lại</button>` : ''}
-         </div>
-       </div>` : '';
+    ? `<div class="otp-phone-row"><div><div class="acc-order-sub">Số điện thoại nhận mã</div><span class="otp-phone-big">${escapeHtml(otp.phone)}</span></div><div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;"><button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.phone)}" title="Sao chép SĐT"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy SĐT</span></button>${canReRent ? `<button type="button" class="copy-btn otp-rerent-inline-btn" data-otp-action="rerent" data-order-code="${escapeHtml(order.orderCode)}" data-product-id="${escapeHtml(order.productId || '')}" data-phone="${escapeHtml(otp.phone)}" title="Thuê lại số này">Thuê lại</button>` : ''}</div></div>` : '';
 
   const otpBox = otp.otp
     ? `<div class="otp-code-box"><div class="otp-code-row"><div><div class="acc-order-sub">Mã OTP</div><span class="otp-code-big">${escapeHtml(otp.otp)}</span></div><button type="button" class="copy-btn" data-copy-raw="${escapeHtml(otp.otp)}" title="Sao chép OTP"><svg class="icon" aria-hidden="true"><use href="#icon-copy" /></svg><span>Copy OTP</span></button></div>${otp.smsContent ? `<div class="acc-order-sub">Tin nhắn: ${escapeHtml(otp.smsContent)}</div>` : ''}</div>`

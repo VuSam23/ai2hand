@@ -18,10 +18,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tokens.css?v=20261207e" />
-  <link rel="stylesheet" href="./css/components.css?v=20261207e" />
-  <link rel="stylesheet" href="./css/style.css?v=20261207e" />
-  <link rel="stylesheet" href="./css/mobile.css?v=20261207e" />
+  <link rel="stylesheet" href="./css/tokens.css?v=20261207g" />
+  <link rel="stylesheet" href="./css/components.css?v=20261207g" />
+  <link rel="stylesheet" href="./css/style.css?v=20261207g" />
+  <link rel="stylesheet" href="./css/mobile.css?v=20261207g" />
 </head>
 <body>
   <!-- SVG Sprite nhẹ -->
@@ -154,7 +154,7 @@
         <span class="status-pill"><span class="status-dot" aria-hidden="true"></span><span>24/7</span></span>
       </a>
 
-      <div class="header-search">
+      <div class="header-search" id="header-search-wrap">
         <svg class="icon search-icon" aria-hidden="true"><use href="#icon-search" /></svg>
         <input
           id="global-search"
@@ -167,12 +167,15 @@
       </div>
 
       <div class="header-actions">
+        <button type="button" class="header-search-toggle" id="header-search-toggle" aria-label="Tìm kiếm sản phẩm" aria-expanded="false" aria-controls="header-search-wrap">
+          <svg class="icon" aria-hidden="true"><use href="#icon-search" /></svg>
+        </button>
         <div id="header-wallet-bar" class="header-wallet-bar" hidden>
           <span class="wallet-balance-pill" title="Số dư ví nội bộ">
-            <span>Ví:</span>
+            <span class="wallet-prefix">Ví:</span>
             <strong id="header-wallet-balance">0đ</strong>
           </span>
-          <button type="button" class="btn btn-primary btn-wallet-topup" id="header-topup-btn">Nạp tiền</button>
+          <button type="button" class="btn btn-primary btn-wallet-topup" id="header-topup-btn">Nạp<span class="wallet-topup-extra"> tiền</span></button>
         </div>
         <button type="button" class="btn btn-ghost header-filter-btn" id="header-filter-toggle" aria-label="Bộ lọc sản phẩm" aria-expanded="false">
           <svg class="icon text-primary" aria-hidden="true"><use href="#icon-filter" /></svg>
@@ -574,6 +577,7 @@
             <button type="button" class="otp-filter-chip is-active" data-otp-sort="anchor" aria-pressed="true">👑 Phổ biến</button>
             <button type="button" class="otp-filter-chip" data-otp-sort="cheapest" aria-pressed="false">💸 Rẻ nhất trước</button>
             <button type="button" class="otp-filter-chip" id="otp-sms-only-toggle" data-otp-filter="sms-only" aria-pressed="false">💬 Chỉ SMS (Ẩn Call Only)</button>
+            <button type="button" class="otp-filter-chip" id="otp-in-stock-only-toggle" data-otp-filter="in-stock-only" aria-pressed="false">✅ Chỉ hiện còn số</button>
           </div>
           <div id="otp-service-list" class="otp-service-list" role="listbox" aria-label="Danh sách dịch vụ OTP"></div>
           <div class="form-group" style="margin-top:0.85rem;">
@@ -1566,6 +1570,6 @@
   <script type="module" src="./js/ui/uiAdminStats.js"></script>
   <script type="module" src="./js/ui/uiAdminRender.js"></script>
   <script type="module" src="./js/ui/uiAdmin.js"></script>
-  <script type="module" src="./js/app.js?v=20261207e"></script>
+  <script type="module" src="./js/app.js?v=20261207g"></script>
 </body>
 </html>

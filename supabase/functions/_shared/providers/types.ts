@@ -16,6 +16,7 @@ export interface NormalizedService {
   category: string;
   costPrice: number;
   server?: string;
+  stockCount?: number | null;
   raw?: unknown;
 }
 
@@ -23,6 +24,7 @@ export interface AvailabilityResult {
   available: boolean;
   reason?: string;
   currentCost?: number;
+  outOfStock?: boolean;
 }
 
 export interface PurchaseParams {
@@ -41,6 +43,7 @@ export interface PurchaseResult {
   rawResponse: unknown;
   error?: string;
   ambiguousError?: boolean;
+  outOfStock?: boolean;
 }
 
 export interface OrderStatusResult {

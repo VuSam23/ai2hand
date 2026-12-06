@@ -9,7 +9,7 @@ import { renderCategories, closeFilterDropdowns, syncFilterToolbarUi, bindStoreF
 import { openCheckoutModal, closeCheckoutModal, bindCheckoutEvents, handlePaymentReturnUrl } from './ui/uiCheckout.js';
 import { syncAuthNavUi, renderAccountView, closeProfileDropdown, toggleProfileDropdown } from './ui/uiAccount.js';
 import { syncWalletUi, bindWalletEvents, renderTopupView, stopTopupWatchers } from './ui/uiWallet.js';
-import { renderOtpView, bindOtpEvents } from './ui/uiOtp.js';
+import { renderOtpView, bindOtpEvents, stopOtpPageWatchers } from './ui/uiOtp.js';
 import { renderAdminView, bindAdminEvents, switchAdminTab } from './ui/uiAdmin.js';
 import { bindAccountAndAdminEvents, handlePasswordRecoveryHash } from './ui/handlersAccount.js';
 
@@ -118,6 +118,7 @@ function switchView(requestedView) {
 
   if (viewName === 'home') renderProductGrid(getFilteredProducts());
   if (viewName === 'otp') renderOtpView(state);
+  else stopOtpPageWatchers();
   if (viewName === 'topup') renderTopupView(state);
   if (viewName === 'account') refreshAccountData(accountTab);
   if (viewName === 'admin' && isAdminLoggedIn()) {
@@ -176,13 +177,11 @@ function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     closeProfileDropdown();
+    document.querySelector('.site-header')?.classList.remove('is-search-open');
     if (document.getElementById('checkout-qr-step')?.hidden !== false) closeCheckoutModal();
   });
 
-  document.getElementById('back-to-home-btn')?.addEventListener('click', () => {
-    switchView('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  });
+  document.getElementById('back-to-home-btn')?.addEventListener('click', () => { switchView('home'); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 
   const toggleMobileSidebar = () => {
     if (state.activeView !== 'home') switchView('home');
@@ -196,8 +195,12 @@ function bindEvents() {
     if (isOpen) sidebar.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  document.getElementById('header-filter-toggle')?.addEventListener('click', toggleMobileSidebar);
-  document.getElementById('mobile-filter-toggle')?.addEventListener('click', toggleMobileSidebar);
+  ['header-filter-toggle', 'mobile-filter-toggle'].forEach((id) => document.getElementById(id)?.addEventListener('click', toggleMobileSidebar));
+  document.getElementById('header-search-toggle')?.addEventListener('click', (e) => {
+    const open = Boolean(document.querySelector('.site-header')?.classList.toggle('is-search-open'));
+    e.currentTarget.setAttribute('aria-expanded', String(open));
+    if (open) document.getElementById('global-search')?.focus();
+  });
 
   const globalSearch = document.getElementById('global-search');
   const mobileSearch = document.getElementById('mobile-search');

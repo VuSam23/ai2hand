@@ -16,7 +16,9 @@ CREATE TABLE IF NOT EXISTS public.products (
   is_active boolean NOT NULL DEFAULT true,
   variant_prices jsonb NOT NULL DEFAULT '{}'::jsonb,
   image_url text NOT NULL DEFAULT '',
-  detail_image_url text NOT NULL DEFAULT ''
+  detail_image_url text NOT NULL DEFAULT '',
+  stock_count integer NULL,
+  out_of_stock_until timestamptz NULL
 );
 
 ALTER TABLE public.products
@@ -41,6 +43,10 @@ ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS provider_code text NULL;
 ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS external_service_id text NULL;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS stock_count integer NULL;
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS out_of_stock_until timestamptz NULL;
 
 ALTER TABLE public.products
   DROP CONSTRAINT IF EXISTS products_fulfillment_type_check;

@@ -73,6 +73,8 @@ export async function rentOtpViaWallet({ productId, network = '', prefix = '', r
       const err = new Error(body?.message || body?.error || `Thuê số OTP thất bại (${res.status}).`);
       err.balance = body?.balance;
       err.refunded = Boolean(body?.refunded);
+      err.outOfStock = Boolean(body?.outOfStock);
+      err.outOfStockUntil = body?.outOfStockUntil || null;
       throw err;
     }
     return { order: normalizeOrder(body.data), balance: body.balance };
@@ -160,7 +162,7 @@ export function parseOtpOrderState(order) {
     !isCancelled &&
     !otp &&
     (rawStatus === 'expired' || /Hết hạn nhận OTP/i.test(credJoined) || (expireMs > 0 && Date.now() >= expireMs));
-  const isPending = !isCancelled && !isExpired && !otp && order.status === 'PAID';
+  const isPending = !isCancelled && !isExpired && !otp && (order.status === 'PAID' || order.status === 'PROCESSING');
 
   return { isOtp: true, phone, otp, smsContent, expireMs, isCancelled, isExpired, isPending };
 }
@@ -248,14 +250,31 @@ export function buildOtpAppStats(products = [], popularityMap = {}, getPrice = (
   return stats;
 }
 
+export function isOtpOutOfStock(product, nowMs = Date.now()) {
+  if (!product) return false;
+  const rawCount = product.stockCount ?? product.stock_count;
+  if (rawCount !== undefined && rawCount !== null && rawCount !== '' && Number.isFinite(Number(rawCount)) && Number(rawCount) <= 0) {
+    return true;
+  }
+  const untilRaw = product.outOfStockUntil ?? product.out_of_stock_until;
+  if (untilRaw) {
+    const untilMs = Date.parse(untilRaw);
+    if (Number.isFinite(untilMs) && untilMs > nowMs) return true;
+  }
+  return false;
+}
+
 export function sortOtpProductsByPopularity(
   products = [],
   popularityMap = {},
   mode = 'anchor',
   getPrice = (p) => Number(p?.price) || 0
 ) {
+  const nowMs = Date.now();
   const appStats = buildOtpAppStats(products, popularityMap, getPrice);
   return [...products].sort((a, b) => {
+    const oosA = isOtpOutOfStock(a, nowMs) ? 1 : 0;
+    const oosB = isOtpOutOfStock(b, nowMs) ? 1 : 0;
     const priceA = Math.max(0, Number(getPrice(a)) || 0);
     const priceB = Math.max(0, Number(getPrice(b)) || 0);
     const keyA = extractOtpAppKey(a?.name);
@@ -264,6 +283,7 @@ export function sortOtpProductsByPopularity(
     const scoreB = appStats.get(keyB)?.appScore || 0;
 
     if (mode === 'cheapest') {
+      if (oosA !== oosB) return oosA - oosB;
       if (priceA !== priceB) return priceA - priceB;
       if (scoreB !== scoreA) return scoreB - scoreA;
       return String(a?.name || '').localeCompare(String(b?.name || ''), 'vi');
@@ -271,6 +291,7 @@ export function sortOtpProductsByPopularity(
 
     if (scoreB !== scoreA) return scoreB - scoreA;
     if (keyA !== keyB) return keyA.localeCompare(keyB, 'vi');
+    if (oosA !== oosB) return oosA - oosB;
     if (priceB !== priceA) return priceB - priceA;
     return String(a?.name || '').localeCompare(String(b?.name || ''), 'vi');
   });

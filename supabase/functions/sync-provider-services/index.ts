@@ -97,6 +97,10 @@ serve(async (req) => {
 
       const defaultVarKey = svc.category === "otp" ? "OTP|TK cấp sẵn" : "1 Ngày|TK cấp sẵn";
       const variantPrices = { [defaultVarKey]: salePrice };
+      const stockCount = typeof svc.stockCount === "number" && Number.isFinite(svc.stockCount)
+        ? Math.max(0, Math.round(svc.stockCount))
+        : null;
+      const shouldResetOos = stockCount === null || stockCount > 0;
 
       if (existing) {
         const updateBody: Record<string, unknown> = {
@@ -104,6 +108,8 @@ serve(async (req) => {
           ui_template: uiTemplate,
           provider_config: providerConfig,
           is_active: true,
+          stock_count: stockCount,
+          ...(shouldResetOos ? { out_of_stock_until: null } : {}),
         };
         if (!isCustomPrice) {
           updateBody.price = salePrice;
@@ -125,6 +131,8 @@ serve(async (req) => {
           external_service_id: svc.serviceId,
           provider_config: providerConfig,
           variant_prices: variantPrices,
+          stock_count: stockCount,
+          out_of_stock_until: null,
         });
       }
     }

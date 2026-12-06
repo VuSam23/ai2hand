@@ -43,6 +43,17 @@ async function fetchHupsmsJson(
   }
 }
 
+function parseStockCountField(s: Record<string, unknown>): number | null {
+  const raw = s.count ?? s.quantity ?? s.available ?? s.total;
+  if (raw === undefined || raw === null || raw === "") return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? Math.max(0, Math.round(num)) : null;
+}
+
+function isOutOfStockText(msg: unknown): boolean {
+  return /(hết\s*số|hết\s*sim|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
+}
+
 function mapServiceRows(rows: unknown, category: string): NormalizedService[] {
   if (!Array.isArray(rows)) return [];
   return rows.map((item) => {
@@ -54,6 +65,7 @@ function mapServiceRows(rows: unknown, category: string): NormalizedService[] {
       category,
       costPrice: Math.round(Number(s.price ?? 0)),
       server: s.server !== undefined && s.server !== null ? String(s.server) : undefined,
+      stockCount: parseStockCountField(s),
       raw: s,
     };
   }).filter((s) => s.serviceId !== "");
@@ -115,7 +127,9 @@ export const hupsmsAdapter: ProviderAdapter = {
       const balance = Number(balData?.balance ?? NaN);
       const services = Array.isArray(svcRes.json?.data) ? (svcRes.json.data as Record<string, unknown>[]) : [];
       const matched = services.find((s) => String(s.id ?? s.serviceId ?? "") === String(serviceId));
-      if (!matched) return { available: false, reason: "Dịch vụ này tạm hết số hoặc đã ngừng cung cấp." };
+      if (!matched) return { available: false, outOfStock: true, reason: "Dịch vụ này tạm hết số hoặc đã ngừng cung cấp." };
+      const stockCount = parseStockCountField(matched);
+      if (stockCount === 0) return { available: false, outOfStock: true, reason: "Dịch vụ này tạm hết số, vui lòng chọn server khác." };
 
       const currentCost = Math.round(Number(config.cost_price || matched.price || 0));
       const neededBalance = currentCost * Math.max(1, Math.round(Number(quantity) || 1));
@@ -168,7 +182,8 @@ export const hupsmsAdapter: ProviderAdapter = {
           const msg = "Số điện thoại này hiện không còn trực tuyến để thuê lại.";
           return { success: false, ambiguousError: false, rawResponse: { ok: false, message: msg, raw: rawResponse }, error: msg };
         }
-        return { success: false, ambiguousError: false, rawResponse, error: rawErr };
+        const outOfStock = !reRentPhone && (Number(res.json?.available) === 0 || isOutOfStockText(rawErr));
+        return { success: false, ambiguousError: false, outOfStock, rawResponse, error: rawErr };
       }
 
       const dataObj = res.json.data as Record<string, unknown>;

@@ -37,7 +37,7 @@ export function syncOtpPageWatchers(state, onRefresh) {
   if (!pageCountdownTimer) pageCountdownTimer = setInterval(tickCountdowns, 1000);
   if (!pagePollTimer) {
     pagePollTimer = setInterval(async () => {
-      if (isPagePolling) return;
+      if (isPagePolling || document.hidden) return;
       const view = document.getElementById('view-otp');
       const active = (state.orders || []).filter((o) => parseOtpOrderState(o).isPending);
       if (!view || view.hidden || active.length === 0) return stopOtpPageWatchers();

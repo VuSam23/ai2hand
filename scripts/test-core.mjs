@@ -313,6 +313,25 @@ test('5. Bien the ton kho, Cap thu cong, Promo va Cheapest Variant', () => {
   assert.equal(otpApi.isOtpProduct(otpProd), true);
   assert.equal(otpApi.isOtpProduct(prod), false);
 
+  const fbHighOos = mappers.normalizeProduct({
+    id: 'otp-fb-sv1', name: 'Facebook Server 1', price: 9000, is_active: true, fulfillment_type: 'external_api',
+    stock_count: 0, provider_config: { provider: 'hupsms', category: 'otp', serviceId: 10 },
+  });
+  const fbMid = mappers.normalizeProduct({
+    id: 'otp-fb-sv2', name: 'Facebook Server 2', price: 6000, is_active: true, fulfillment_type: 'external_api',
+    stock_count: 15, provider_config: { provider: 'hupsms', category: 'otp', serviceId: 11 },
+  });
+  const fbLow = mappers.normalizeProduct({
+    id: 'otp-fb-sv3', name: 'Facebook Server 3', price: 3000, is_active: true, fulfillment_type: 'external_api',
+    out_of_stock_until: new Date(Date.now() + 600000).toISOString(),
+    provider_config: { provider: 'hupsms', category: 'otp', serviceId: 12 },
+  });
+  assert.equal(otpApi.isOtpOutOfStock(fbHighOos), true);
+  assert.equal(otpApi.isOtpOutOfStock(fbMid), false);
+  assert.equal(otpApi.isOtpOutOfStock(fbLow), true);
+  const sortedOos = otpApi.sortOtpProductsByPopularity([fbLow, fbHighOos, fbMid], {}, 'anchor', (p) => p.price);
+  assert.deepEqual(sortedOos.map((p) => p.id), ['otp-fb-sv2', 'otp-fb-sv1', 'otp-fb-sv3']);
+
   const topupOrder = mappers.normalizeOrder({
     order_code: 'ACCTOPUP1',
     product_id: null,

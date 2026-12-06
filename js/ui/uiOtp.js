@@ -2,16 +2,14 @@
  * js/ui/uiOtp.js — Trang Thuê SIM Nhận Mã OTP (#view-otp)
  */
 import { isUserLoggedIn } from '../services/adminApi.js';
-import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder } from '../services/otpApi.js';
+import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder, isOtpOutOfStock, extractOtpAppKey } from '../services/otpApi.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
 import { syncWalletUi } from './uiWallet.js';
 import { formatVnd, showToast, copyText } from './uiCommon.js';
 import { openConfirmDialog } from './uiDialog.js';
-import { syncOtpPageWatchers } from './uiOtpWatchers.js';
-import {
-  getOtpProducts, getSelectedOtpProduct, renderOtpServiceList, renderOtpSessionsList,
-  buildRentedPhoneDirectory, findMatchingHistoryService, renderRentedDirectory,
-} from './uiOtpRender.js';
+import { syncOtpPageWatchers, stopOtpPageWatchers } from './uiOtpWatchers.js';
+export { stopOtpPageWatchers };
+import { getOtpProducts, getSelectedOtpProduct, renderOtpServiceList, renderOtpSessionsList, buildRentedPhoneDirectory, findMatchingHistoryService, renderRentedDirectory, invalidateOtpSortCache } from './uiOtpRender.js';
 
 let selectedHistoryService = 'all';
 let hasLoadedPopularity = false;
@@ -35,11 +33,7 @@ export function renderOtpView(state) {
 export function bindOtpEvents({ state, switchView }) {
   const promptShortfallTopup = async (prod, balNow, price) => {
     const need = Math.max(10000, Math.round(price - balNow));
-    const ok = await openConfirmDialog({
-      title: 'Số dư ví không đủ',
-      message: `Số dư hiện tại (${formatVnd(balNow)}) chưa đủ để thuê ${prod.name} (${formatVnd(price)}). Nạp thêm ${formatVnd(need)} vào ví?`,
-      confirmLabel: `Nạp ${formatVnd(need)}`,
-    });
+    const ok = await openConfirmDialog({ title: 'Số dư ví không đủ', message: `Số dư hiện tại (${formatVnd(balNow)}) chưa đủ để thuê ${prod.name} (${formatVnd(price)}). Nạp thêm ${formatVnd(need)} vào ví?`, confirmLabel: `Nạp ${formatVnd(need)}` });
     if (ok) {
       document.dispatchEvent(new CustomEvent('wallet:topup-open', {
         detail: { amount: need, reason: `Nạp thêm để thuê OTP ${prod.name} (${formatVnd(price)}).` },
@@ -70,6 +64,7 @@ export function bindOtpEvents({ state, switchView }) {
     if (rerentBtn) rerentBtn.disabled = true;
     if (rentSpan) rentSpan.textContent = 'Đang lấy số...';
     if (rerentBtn && reRentPhone) rerentBtn.textContent = 'Đang thuê lại...';
+    let synced = false;
     try {
       const res = await rentOtpViaWallet({ productId: prod.id, network: state.selectedOtpNetwork || '', reRentPhone, userNote });
       if (typeof res.balance === 'number') state.walletBalance = res.balance;
@@ -79,15 +74,30 @@ export function bindOtpEvents({ state, switchView }) {
       if (reRentPhone && phoneInput) phoneInput.value = '';
       if (noteOverride === null && noteInput) noteInput.value = '';
       renderOtpView(state);
+      synced = true;
       showToast(reRentPhone ? 'Thuê lại số thành công! Đang chờ mã OTP...' : 'Thuê số thành công! Đang chờ mã OTP...', 'success');
     } catch (err) {
       if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
-      showToast(err.message || 'Không thể thuê số OTP.', 'error');
-      if (/không đủ/i.test(String(err?.message || ''))) await promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
+      if (err?.outOfStock) {
+        const untilIso = err.outOfStockUntil || new Date(Date.now() + 10 * 60 * 1000).toISOString();
+        prod.outOfStockUntil = prod.out_of_stock_until = untilIso;
+        invalidateOtpSortCache();
+        const nextProd = getOtpProducts(state).find((p) => p.id !== prod.id && extractOtpAppKey(p.name) === extractOtpAppKey(prod.name) && !isOtpOutOfStock(p));
+        state.selectedOtpProductId = nextProd ? nextProd.id : prod.id;
+        state.otpAllowSelectOos = !nextProd;
+        syncServiceAndHistory(false);
+        synced = true;
+        showToast(nextProd ? `${prod.name} vừa hết số (đã hoàn tiền). Đã chuyển sang ${nextProd.name}.` : (err.message || `${prod.name} tạm hết số, đã hoàn tiền về ví.`), nextProd ? 'info' : 'error');
+      } else {
+        showToast(err.message || 'Không thể thuê số OTP.', 'error');
+        if (/không đủ/i.test(String(err?.message || ''))) await promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
+      }
     } finally {
-      if (rentSpan) rentSpan.textContent = prevLabel;
       if (rerentBtn) { rerentBtn.textContent = 'Thuê lại số này'; rerentBtn.disabled = false; }
-      if (rentBtn) rentBtn.disabled = false;
+      if (!synced) {
+        if (rentSpan) rentSpan.textContent = prevLabel;
+        renderOtpServiceList(state, getOtpProducts(state));
+      }
     }
   };
 
@@ -133,13 +143,21 @@ export function bindOtpEvents({ state, switchView }) {
     renderRentedDirectory(state, selectedHistoryService);
   };
 
-  document.getElementById('otp-service-search')?.addEventListener('input', () => syncServiceAndHistory(true));
+  let serviceSearchTimer = null;
+  document.getElementById('otp-service-search')?.addEventListener('input', () => {
+    clearTimeout(serviceSearchTimer);
+    serviceSearchTimer = setTimeout(() => {
+      state.otpServiceRenderLimit = 50;
+      syncServiceAndHistory(true);
+    }, 180);
+  });
   document.getElementById('otp-session-search')?.addEventListener('input', () => renderOtpSessionsList(state, noteDrafts));
 
   document.getElementById('otp-filter-bar')?.addEventListener('click', (e) => {
     const sortChip = e.target.closest('[data-otp-sort]');
     if (sortChip) {
       state.otpSortMode = sortChip.dataset.otpSort === 'cheapest' ? 'cheapest' : 'anchor';
+      state.otpServiceRenderLimit = 50;
       document.querySelectorAll('#otp-filter-bar [data-otp-sort]').forEach((b) => {
         const active = b.dataset.otpSort === state.otpSortMode;
         b.classList.toggle('is-active', active);
@@ -147,19 +165,26 @@ export function bindOtpEvents({ state, switchView }) {
       });
       return syncServiceAndHistory(true);
     }
-    const smsBtn = e.target.closest('#otp-sms-only-toggle');
-    if (smsBtn) {
-      state.otpSmsOnly = !state.otpSmsOnly;
-      smsBtn.classList.toggle('is-active', state.otpSmsOnly);
-      smsBtn.setAttribute('aria-pressed', String(state.otpSmsOnly));
+    const toggleKey = e.target.closest('#otp-sms-only-toggle') ? 'otpSmsOnly' : e.target.closest('#otp-in-stock-only-toggle') ? 'otpInStockOnly' : '';
+    if (toggleKey) {
+      const chip = e.target.closest('.otp-filter-chip');
+      state[toggleKey] = !state[toggleKey];
+      state.otpServiceRenderLimit = 50;
+      chip.classList.toggle('is-active', state[toggleKey]);
+      chip.setAttribute('aria-pressed', String(state[toggleKey]));
       syncServiceAndHistory(true);
     }
   });
 
   document.getElementById('otp-service-list')?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-otp-show-more]')) {
+      state.otpServiceRenderLimit = (Number(state.otpServiceRenderLimit) || 50) + 50;
+      return syncServiceAndHistory(false);
+    }
     const btn = e.target.closest('[data-otp-product-id]');
     if (!btn) return;
     state.selectedOtpProductId = btn.dataset.otpProductId;
+    state.otpAllowSelectOos = true;
     syncServiceAndHistory(false);
   });
 
@@ -241,12 +266,7 @@ export function bindOtpEvents({ state, switchView }) {
     if (action === 'rerent') return confirmAndReRent({ phone: actBtn.dataset.phone || '', productId: actBtn.dataset.productId || '', orderCode: code });
 
     if (action === 'cancel') {
-      const ok = await openConfirmDialog({
-        title: 'Hủy số thuê OTP',
-        message: `Xác nhận hủy số của đơn #${code} và hoàn tiền về ví?`,
-        confirmLabel: 'Hủy số & Hoàn tiền',
-        isDanger: true,
-      });
+      const ok = await openConfirmDialog({ title: 'Hủy số thuê OTP', message: `Xác nhận hủy số của đơn #${code} và hoàn tiền về ví?`, confirmLabel: 'Hủy số & Hoàn tiền', isDanger: true });
       if (!ok) return;
     }
     actBtn.disabled = true;
