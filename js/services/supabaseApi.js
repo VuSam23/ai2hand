@@ -213,7 +213,7 @@ export async function lookupOrders(query = '') {
   if (!session?.userId || !session?.accessToken) return [];
   try {
     const rows = await supabaseFetch(
-      `/orders?user_id=eq.${encodeURIComponent(session.userId)}&status=in.(paid,pending_manual,cancelled)&order=created_at.desc&limit=30`,
+      `/orders?user_id=eq.${encodeURIComponent(session.userId)}&status=in.(paid,pending_manual,cancelled,processing,completed)&order=created_at.desc&limit=50`,
       { headers: { Authorization: `Bearer ${session.accessToken}` } }
     );
     return Array.isArray(rows) ? rows.map(normalizeOrder) : [];

@@ -2,6 +2,7 @@
  * js/ui/uiOtp.js — Trang Thuê SIM Nhận Mã OTP (#view-otp)
  */
 import { isUserLoggedIn } from '../services/adminApi.js';
+import { lookupOrders } from '../services/supabaseApi.js';
 import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder, isOtpOutOfStock } from '../services/otpApi.js';
 import { normalizeAppGroupName } from '../services/otpGrouping.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
@@ -14,20 +15,27 @@ import { getOtpProducts, getSelectedOtpProduct, renderOtpServiceList, renderOtpS
 
 let selectedHistoryService = 'all';
 let hasLoadedPopularity = false;
+let hasLoadedOtpOrders = false;
 const noteDrafts = new Map();
 
 export function renderOtpView(state) {
   const otpProducts = getOtpProducts(state);
   renderOtpServiceList(state, otpProducts);
-  selectedHistoryService = renderRentedDirectory(state, selectedHistoryService);
   renderOtpSessionsList(state, noteDrafts);
   syncOtpPageWatchers(state, () => renderOtpView(state));
+  try { selectedHistoryService = renderRentedDirectory(state, selectedHistoryService); } catch (e) { console.warn('[OTP history render]', e); }
   if (!hasLoadedPopularity) {
     hasLoadedPopularity = true;
-    fetchOtpServicePopularity().then((map) => {
-      state.otpPopularity = map;
-      if (state.activeView === 'otp') renderOtpServiceList(state, getOtpProducts(state));
-    });
+    fetchOtpServicePopularity().then((map) => { state.otpPopularity = map; if (state.activeView === 'otp') renderOtpServiceList(state, getOtpProducts(state)); });
+  }
+  if (isUserLoggedIn() && !hasLoadedOtpOrders) {
+    hasLoadedOtpOrders = true;
+    lookupOrders().then((remote) => {
+      if (!Array.isArray(remote) || remote.length === 0) return;
+      const seen = new Set(remote.map((o) => o.orderCode));
+      state.orders = [...(state.orders || []).filter((o) => !seen.has(o.orderCode)), ...remote];
+      if (state.activeView === 'otp') renderOtpView(state);
+    }).catch(() => {});
   }
 }
 
@@ -68,7 +76,7 @@ export function bindOtpEvents({ state, switchView }) {
     let synced = false;
     try {
       const res = await rentOtpViaWallet({ productId: prod.id, network: state.selectedOtpNetwork || '', reRentPhone, userNote });
-      if (typeof res.balance === 'number') state.walletBalance = res.balance;
+      if (res.balance !== undefined && Number.isFinite(Number(res.balance))) state.walletBalance = Number(res.balance);
       syncWalletUi(state);
       const ordObj = res.order || { orderCode: `OTP${Date.now()}`, productId: prod.id, productName: prod.name, status: 'PAID', createdAt: new Date().toISOString(), providerOrderId: res.phone || 'pending', credentials: res.phone ? [`SĐT: ${res.phone} (Đang chờ mã OTP...)`] : [], rawProviderResponse: { data: { phone: res.phone || '' } }, userNote };
       state.orders = [ordObj, ...(state.orders || []).filter((o) => o.orderCode !== ordObj.orderCode)];
@@ -78,7 +86,7 @@ export function bindOtpEvents({ state, switchView }) {
       if (noteOverride === null && noteInput) noteInput.value = '';
       renderOtpSessionsList(state, noteDrafts);
       startOtpAutoPolling(state, () => renderOtpView(state));
-      syncServiceAndHistory(false);
+      try { syncServiceAndHistory(false); } catch (e) { console.warn('[OTP syncServiceAndHistory]', e); }
       synced = true;
       showToast(res.warning || (reRentPhone ? 'Thuê lại số thành công! Đang chờ mã OTP...' : 'Thuê số thành công! Đang chờ mã OTP...'), res.warning ? 'info' : 'success');
     } catch (err) {
@@ -219,35 +227,27 @@ export function bindOtpEvents({ state, switchView }) {
   document.getElementById('otp-rerent-btn')?.addEventListener('click', () => {
     const input = document.getElementById('otp-rerent-phone');
     const digits = String(input?.value || '').replace(/\D/g, '');
-    if (digits.length < 9 || digits.length > 11) {
-      showToast('Vui lòng nhập SĐT hợp lệ (9–11 chữ số) để thuê lại.', 'error');
-      return input?.focus();
-    }
+    if (digits.length < 9 || digits.length > 11) { showToast('Vui lòng nhập SĐT hợp lệ (9–11 chữ số) để thuê lại.', 'error'); return input?.focus(); }
     executeOtpRent(getSelectedOtpProduct(state, getOtpProducts(state)), digits);
   });
 
   document.getElementById('otp-history-service-tabs')?.addEventListener('click', (e) => {
     const tab = e.target.closest('[data-history-service]');
     if (!tab) return;
-    selectedHistoryService = tab.dataset.historyService || 'all';
-    renderRentedDirectory(state, selectedHistoryService);
+    selectedHistoryService = tab.dataset.historyService || 'all'; renderRentedDirectory(state, selectedHistoryService);
   });
 
   document.getElementById('otp-rented-numbers-list')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.btn-rerent-item');
-    if (!btn) return;
-    confirmAndReRent({ phone: btn.dataset.phone || '', productId: btn.dataset.productId || '', orderCode: btn.dataset.orderCode || '' });
+    if (btn) confirmAndReRent({ phone: btn.dataset.phone || '', productId: btn.dataset.productId || '', orderCode: btn.dataset.orderCode || '' });
   });
 
   const sessionsWrap = document.getElementById('otp-sessions-list');
-  sessionsWrap?.addEventListener('input', (e) => {
-    const input = e.target.closest('[data-note-input]');
-    if (input) noteDrafts.set(input.dataset.noteInput, input.value);
-  });
+  sessionsWrap?.addEventListener('input', (e) => { const inp = e.target.closest('[data-note-input]'); if (inp) noteDrafts.set(inp.dataset.noteInput, inp.value); });
   sessionsWrap?.addEventListener('keydown', (e) => {
-    const input = e.target.closest('[data-note-input]');
-    if (!input) return;
-    const code = input.dataset.noteInput;
+    const inp = e.target.closest('[data-note-input]');
+    if (!inp) return;
+    const code = inp.dataset.noteInput;
     if (e.key === 'Enter') { e.preventDefault(); saveOrderNote(code); }
     else if (e.key === 'Escape') { e.preventDefault(); noteDrafts.delete(code); renderOtpSessionsList(state, noteDrafts); }
   });
@@ -287,13 +287,8 @@ export function bindOtpEvents({ state, switchView }) {
       else if (res.status === 'success' && res.otp) showToast(`Mã OTP: ${res.otp}`, 'success');
       else if (res.status === 'expired') showToast('Số thuê OTP đã hết hạn.', 'info');
       else showToast('Chưa có tin nhắn OTP, đang tiếp tục chờ...', 'info');
-    } catch (err) {
-      showToast(err.message || 'Thao tác OTP thất bại.', 'error');
-      actBtn.disabled = false;
-    }
+    } catch (err) { showToast(err.message || 'Thao tác OTP thất bại.', 'error'); actBtn.disabled = false; }
   });
 
-  document.addEventListener('otp:orders-updated', () => {
-    if (state.activeView === 'otp') renderOtpView(state);
-  });
+  document.addEventListener('otp:orders-updated', () => { hasLoadedOtpOrders = false; if (state.activeView === 'otp') renderOtpView(state); });
 }

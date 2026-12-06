@@ -26,6 +26,8 @@ const uiStore = await import('../js/ui/uiStore.js');
 const prebuiltGuide = await import('../js/ui/uiPrebuiltGuide.js');
 const otpApi = await import('../js/services/otpApi.js');
 const otpGrouping = await import('../js/services/otpGrouping.js');
+const otpRender = await import('../js/ui/uiOtpRender.js');
+const otpUi = await import('../js/ui/uiOtp.js');
 
 test('1. RBAC: isAdminLoggedIn() chi true voi admin@gmail.com va false voi khach/demo', async () => {
   adminApi.adminLogout();
@@ -357,6 +359,22 @@ test('5. Bien the ton kho, Cap thu cong, Promo va Cheapest Variant', () => {
   assert.equal(grouped[0].minPrice, 7000);
   assert.equal(grouped[0].maxPrice, 9500);
   assert.deepEqual(grouped[0].items.map((p) => p.id), ['otp-shp-2', 'otp-shp-1']);
+  assert.equal(typeof otpUi.renderOtpView, 'function');
+  const prevDoc = globalThis.document;
+  const mockEl = { innerHTML: '', querySelectorAll: () => [] };
+  globalThis.document = {
+    activeElement: null,
+    getElementById: () => mockEl,
+    createElement: () => ({ textContent: '', get innerHTML() { return String(this.textContent || ''); } }),
+  };
+  try {
+    assert.equal(otpRender.renderRentedDirectory({ orders: [pendingOtpOrder] }), 'all');
+    otpRender.renderOtpSessionsList({ orders: [pendingOtpOrder] });
+    assert.ok(mockEl.innerHTML.includes('0987654321'));
+    assert.ok(mockEl.innerHTML.includes('Hủy số'));
+  } finally {
+    globalThis.document = prevDoc;
+  }
 
   const topupOrder = mappers.normalizeOrder({
     order_code: 'ACCTOPUP1',
