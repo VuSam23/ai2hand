@@ -777,8 +777,7 @@
 /* 9. 2-Column Topup & OTP Layout (> 900px) */
 @media (min-width: 901px) {
   .topup-layout { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 1.25rem; }
-  .otp-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 16px; width: 100%; max-width: 100%; box-sizing: border-box; }
-  .otp-panel .section-subtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .otp-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 16px; width: 100%; max-width: 100%; box-sizing: border-box; }
   .otp-filter-chip { min-height: auto; }
 }
 

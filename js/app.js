@@ -17,7 +17,7 @@ const state = {
   products: [], userProfile: null, orders: [], activeCategory: 'Tất cả', priceRange: 'all', sortBy: 'default',
   searchQuery: '', activeView: 'home', selectedProductId: null, selectedVariantIndex: 0,
   selectedAccountTypeId: 'private', checkoutProduct: null, checkoutVariant: null,
-  selectedOtpProductId: null, selectedOtpNetwork: '', walletBalance: 0, activeVoucher: null, pendingOrder: null,
+  selectedOtpProductId: null, selectedOtpNetwork: '', otpInStockOnly: false, walletBalance: 0, activeVoucher: null, pendingOrder: null,
 };
 
 const getStoreProducts = () =>

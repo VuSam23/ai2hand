@@ -190,8 +190,10 @@ export function renderOtpServiceList(state, otpProducts, { autoSelectFirst = fal
   const groups = getFilteredOtpGroups(state, otpProducts, q);
 
   if (autoExpandSearch) state.expandedOtpGroup = q ? (groups[0]?.groupName || null) : null;
-  let openGroup = groups.find((g) => g.groupName === state.expandedOtpGroup) || null;
+  const openKey = String(state.expandedOtpGroup || '').toLowerCase();
+  let openGroup = openKey ? (groups.find((g) => g.groupName.toLowerCase() === openKey) || null) : null;
   if (!openGroup) state.expandedOtpGroup = null;
+  else state.expandedOtpGroup = openGroup.groupName;
 
   if (openGroup) {
     const prevSel = openGroup.items.find((p) => p.id === state.selectedOtpProductId) || null;

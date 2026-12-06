@@ -87,11 +87,11 @@ export function bindOtpEvents({ state, switchView }) {
         const grp = normalizeAppGroupName(prod.name);
         state.expandedOtpGroup = grp;
         const nextProd = getOtpProducts(state).find((p) => p.id !== prod.id && normalizeAppGroupName(p.name) === grp && !isOtpOutOfStock(p) && (!state.otpSmsOnly || !/call\s*only/i.test(String(p.name || ''))));
-        state.selectedOtpProductId = nextProd ? nextProd.id : prod.id;
-        state.otpAllowSelectOos = !nextProd;
+        state.selectedOtpProductId = nextProd ? nextProd.id : null;
+        state.otpAllowSelectOos = false;
         syncServiceAndHistory(false);
         synced = true;
-        showToast(nextProd ? `${prod.name} vừa hết số (đã hoàn tiền nếu có). Đã tự động chuyển sang ${nextProd.name}.` : (errMsg || `${prod.name} tạm hết số.`), nextProd ? 'info' : 'error');
+        showToast(nextProd ? `${prod.name} đã hết số (đã hoàn tiền). Vui lòng thuê số khác — đã chọn sẵn ${nextProd.name}.` : `${prod.name} hiện đã hết số (đã hoàn tiền về ví). Vui lòng chọn dịch vụ khác.`, nextProd ? 'info' : 'error');
       } else {
         showToast(errMsg || 'Không thể thuê số OTP.', 'error');
         if (/không đủ/i.test(errMsg)) await promptShortfallTopup(prod, Number(state.walletBalance || 0), price);
