@@ -87,3 +87,4 @@ export function renderOtpSessionsList(state, noteDrafts = new Map()) {
     }
   });
 }
+
