@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { verifyPayosWebhookSignature } from "../_shared/payos.ts";
 import { getProviderAdapter } from "../_shared/providers/registry.ts";
-import { adjustWalletBalance, formatVnd, sanitizeTelegramText, sendTelegramAlert } from "../_shared/wallet.ts";
+import { adjustWalletBalance, formatVnd, safeErrorMessage, sanitizeTelegramText, sendTelegramAlert } from "../_shared/wallet.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -22,23 +22,26 @@ serve(async (req) => {
     const data = body?.data && typeof body.data === "object" ? (body.data as Record<string, unknown>) : null;
 
     // 1. Hỗ trợ ping kiểm tra kết nối từ Dashboard payOS
-    if (!data || Number(data.orderCode) === 123) {
+    if (data && Number(data.orderCode) === 123 && !body?.signature) {
       return jsonRes({ success: true }, 200);
+    }
+    if (!data) {
+      return jsonRes({ ok: false, error: "Invalid webhook payload" }, 400);
+    }
+
+    // 2. Xác thực chữ ký HMAC-SHA256 từ payOS trước mọi xử lý giao dịch
+    const validSig = await verifyPayosWebhookSignature(data, String(body?.signature || ""), PAYOS_CHECKSUM_KEY);
+    if (!validSig) {
+      return jsonRes({ ok: false, error: "Invalid payOS signature" }, 401);
     }
 
     if (String(body?.code || "") !== "00" || String(data.code || "") !== "00") {
       return jsonRes({ success: true, skipped: "Transaction not completed" }, 200);
     }
 
-    // 2. Xác thực chữ ký HMAC-SHA256 từ payOS
-    const validSig = await verifyPayosWebhookSignature(data, String(body?.signature || ""), PAYOS_CHECKSUM_KEY);
-    if (!validSig) {
-      return jsonRes({ ok: false, error: "Invalid payOS signature" }, 401);
-    }
-
     const payosOrderCode = Number(data.orderCode);
     const amount = Number(data.amount || 0);
-    if (!Number.isFinite(payosOrderCode) || payosOrderCode <= 0 || amount <= 0) {
+    if (!Number.isFinite(payosOrderCode) || payosOrderCode <= 1000 || amount <= 0) {
       return jsonRes({ success: true, skipped: "Invalid orderCode or amount" }, 200);
     }
 
@@ -59,7 +62,7 @@ serve(async (req) => {
     if (!order) return jsonRes({ success: true, skipped: "Order not found" }, 200);
     if (order.status === "paid") return jsonRes({ success: true, status: "already_paid" }, 200);
     if (order.status !== "pending") return jsonRes({ success: true, skipped: "Order not pending" }, 200);
-    if (amount < Number(order.amount)) return jsonRes({ success: true, skipped: "Insufficient amount" }, 200);
+    if (Math.round(amount) < Math.round(Number(order.amount))) return jsonRes({ success: true, skipped: "Insufficient amount" }, 200);
 
     // 4. Atomic lock: chuyển pending -> processing để chống mua đúp khi webhook gửi trùng
     const encOrderCode = encodeURIComponent(String(order.order_code));
@@ -68,7 +71,10 @@ serve(async (req) => {
       headers: { ...headers, Prefer: "return=representation" },
       body: JSON.stringify({ status: "processing" }),
     });
-    if (!lockRes.ok) return jsonRes({ ok: false, error: await lockRes.text() }, 500);
+    if (!lockRes.ok) {
+      console.error("[payment-webhook lock error]", await lockRes.text().catch(() => ""));
+      return jsonRes({ ok: false, error: "Unable to lock order" }, 500);
+    }
     const lockedRows = await lockRes.json().catch(() => []);
     if (!Array.isArray(lockedRows) || lockedRows.length === 0) {
       return jsonRes({ success: true, skipped: "Order already locked or processed" }, 200);
@@ -92,12 +98,13 @@ serve(async (req) => {
         return jsonRes({ success: true, status: "pending_manual", orderCode: order.order_code }, 200);
       }
       const creditDelta = Math.round(Number(order.amount) || 0);
+      const payosRef = sanitizeTelegramText(data.reference || "", 64);
       const topup = await adjustWalletBalance(SUPABASE_URL, headers, {
         userId: String(order.user_id),
         delta: creditDelta,
         type: "topup",
         ref: String(order.order_code),
-        note: `Nạp tiền ví qua payOS (#${order.order_code})`,
+        note: `Nạp tiền ví qua payOS (#${order.order_code}${payosRef && payosRef !== "Không rõ" ? ` • ${payosRef}` : ""})`,
       });
       if (topup.ok || topup.duplicate) {
         await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encOrderCode}`, {
@@ -263,6 +270,7 @@ serve(async (req) => {
     );
     return jsonRes({ success: true, orderCode: order.order_code, delivered: Boolean(credential) }, 200);
   } catch (err) {
-    return jsonRes({ ok: false, error: String(err) }, 400);
+    console.error("[payment-webhook error]", err);
+    return jsonRes({ ok: false, error: safeErrorMessage(err) }, 400);
   }
 });

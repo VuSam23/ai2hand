@@ -3,27 +3,11 @@ import { handlePromoAction } from "./promos.ts";
 import { handleManualAction } from "./manual.ts";
 import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
 import { calcApiSalePrice } from "../_shared/pricing.ts";
+import { safeErrorMessage, verifyAdminUser } from "../_shared/wallet.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const ADMIN_EMAILS = (Deno.env.get("ADMIN_EMAILS") ?? "")
-  .split(",")
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
-
-async function verifyAdminUser(authHeader: string) {
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token) return { status: 401, email: "" };
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
-    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${token}` },
-  });
-  if (!res.ok) return { status: 401, email: "" };
-  const user = await res.json();
-  const email = String(user?.email ?? "").toLowerCase();
-  if (!email) return { status: 401, email: "" };
-  if (ADMIN_EMAILS.length > 0 && !ADMIN_EMAILS.includes(email)) return { status: 403, email };
-  return { status: 200, email, id: user.id };
-}
+const ADMIN_EMAILS_RAW = Deno.env.get("ADMIN_EMAILS") ?? "";
 
 function normalizeDurationLabel(raw = "1 Tháng"): string {
   const cleaned = String(raw || "1 Tháng").replace(/\|/g, "-").trim().replace(/\s+/g, " ");
@@ -72,7 +56,7 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: buildCorsHeaders(req) });
   if (req.method !== "POST") return jsonRes({ ok: false, error: "Method not allowed" }, 405);
 
-  const admin = await verifyAdminUser(req.headers.get("authorization") || "");
+  const admin = await verifyAdminUser(SUPABASE_URL, SERVICE_KEY, req.headers.get("authorization") || "", ADMIN_EMAILS_RAW);
   if (admin.status === 401) return jsonRes({ ok: false, error: "Unauthorized: token thiếu hoặc hết hạn" }, 401);
   if (admin.status === 403) {
     return jsonRes({ ok: false, email: admin.email, error: `Tài khoản ${admin.email} không có quyền Admin.` }, 403);
@@ -285,6 +269,7 @@ serve(async (req) => {
 
     return jsonRes({ ok: false, error: `Unknown action: ${action}` }, 400);
   } catch (err) {
-    return jsonRes({ ok: false, error: String(err) }, 400);
+    console.error("[admin-api error]", err);
+    return jsonRes({ ok: false, error: safeErrorMessage(err) }, 400);
   }
 });

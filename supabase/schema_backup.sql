@@ -205,6 +205,31 @@ $$;
 REVOKE ALL ON FUNCTION public.get_product_stocks() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_product_stocks() TO anon, authenticated;
 
+-- 2.1b. Thống kê lượt thuê thực tế của từng dịch vụ OTP để xếp hạng Top phổ biến
+CREATE OR REPLACE FUNCTION public.get_otp_service_popularity()
+RETURNS TABLE (
+  product_id text,
+  rent_count bigint
+)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT
+    o.product_id,
+    COUNT(*)::bigint AS rent_count
+  FROM public.orders o
+  INNER JOIN public.products p ON p.id = o.product_id
+  WHERE o.product_id IS NOT NULL
+    AND o.status = 'paid'
+    AND (p.ui_template = 'otp_session' OR p.provider_config ->> 'category' = 'otp')
+  GROUP BY o.product_id
+  ORDER BY rent_count DESC;
+$$;
+
+REVOKE ALL ON FUNCTION public.get_otp_service_popularity() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_otp_service_popularity() TO anon, authenticated;
+
 -- 2.2. Tra cứu đơn đã thanh toán theo mã đơn hoặc thông tin liên hệ
 CREATE OR REPLACE FUNCTION public.lookup_order(p_query text)
 RETURNS SETOF public.orders
@@ -432,6 +457,50 @@ $$;
 REVOKE ALL ON FUNCTION public.adjust_wallet_balance(uuid, bigint, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.adjust_wallet_balance(uuid, bigint, text, text, text) TO service_role;
 
+CREATE OR REPLACE FUNCTION public.deduct_wallet_balance(
+  p_user_id uuid,
+  p_amount bigint,
+  p_ref text,
+  p_note text DEFAULT NULL
+)
+RETURNS bigint
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'Số tiền trừ ví phải lớn hơn 0';
+  END IF;
+  RETURN public.adjust_wallet_balance(p_user_id, -p_amount, 'purchase', p_ref, p_note);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.deduct_wallet_balance(uuid, bigint, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.deduct_wallet_balance(uuid, bigint, text, text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.refund_wallet_balance(
+  p_user_id uuid,
+  p_amount bigint,
+  p_ref text,
+  p_note text DEFAULT NULL
+)
+RETURNS bigint
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'Số tiền hoàn ví phải lớn hơn 0';
+  END IF;
+  RETURN public.adjust_wallet_balance(p_user_id, p_amount, 'refund', p_ref, p_note);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.refund_wallet_balance(uuid, bigint, text, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.refund_wallet_balance(uuid, bigint, text, text) TO service_role;
+
 CREATE OR REPLACE FUNCTION public.update_order_note(
   p_order_id text,
   p_note text
@@ -469,8 +538,10 @@ GRANT EXECUTE ON FUNCTION public.update_order_note(text, text) TO authenticated;
 -- 3. ROW LEVEL SECURITY (RLS)
 -- -----------------------------------------------------------------------------
 
--- 3.1. products: anon và authenticated được phép đọc danh sách gói
+-- 3.1. products: anon và authenticated chỉ được phép SELECT danh sách gói
 ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+REVOKE INSERT, UPDATE, DELETE ON public.products FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.products TO anon, authenticated;
 DROP POLICY IF EXISTS "Allow anon read products" ON public.products;
 CREATE POLICY "Allow anon read products"
   ON public.products
@@ -485,18 +556,17 @@ CREATE POLICY "Allow authenticated read products"
   TO authenticated
   USING (true);
 
--- 3.2. inventory_keys: khóa hoàn toàn SELECT trực tiếp của anon & authenticated (chỉ đếm qua RPC get_product_stocks)
+-- 3.2. inventory_keys: khóa hoàn toàn truy cập trực tiếp của anon & authenticated (chỉ đếm qua RPC get_product_stocks)
 ALTER TABLE public.inventory_keys ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow anon read inventory_keys" ON public.inventory_keys;
-REVOKE SELECT ON public.inventory_keys FROM anon, authenticated;
+REVOKE ALL ON public.inventory_keys FROM PUBLIC, anon, authenticated;
 
--- 3.3. orders: khóa INSERT trực tiếp (chỉ tạo qua Edge Function create-order); user chỉ đọc được đơn của chính mình
+-- 3.3. orders: khóa INSERT/UPDATE/DELETE trực tiếp; user chỉ SELECT được đơn của chính mình
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow anon read orders" ON public.orders;
 DROP POLICY IF EXISTS "Allow anon insert pending orders" ON public.orders;
 DROP POLICY IF EXISTS "Allow user read own orders" ON public.orders;
-REVOKE INSERT ON public.orders FROM anon, authenticated;
-REVOKE SELECT ON public.orders FROM anon;
+REVOKE ALL ON public.orders FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.orders TO authenticated;
 
 CREATE POLICY "Allow user read own orders"
@@ -505,13 +575,15 @@ CREATE POLICY "Allow user read own orders"
   TO authenticated
   USING (auth.uid() = user_id);
 
--- 3.4. promo_codes: anon chỉ được đọc mã đang bật (is_active = true)
+-- 3.4. promo_codes: anon/authenticated chỉ được đọc mã đang bật (is_active = true), khóa ghi
 ALTER TABLE public.promo_codes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.promo_codes FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.promo_codes TO anon, authenticated;
 DROP POLICY IF EXISTS "Allow anon read active promo_codes" ON public.promo_codes;
 CREATE POLICY "Allow anon read active promo_codes"
   ON public.promo_codes
   FOR SELECT
-  TO anon
+  TO anon, authenticated
   USING (is_active = true);
 
 -- 3.5. user_wallets: chỉ user đọc ví của chính mình, cấm hoàn toàn ghi từ client

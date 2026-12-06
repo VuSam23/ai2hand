@@ -4,7 +4,11 @@
 import { fetchProducts } from '../services/supabaseApi.js';
 import { adminUpdateStock } from '../services/adminApi.js';
 import { adminSyncProviderServices, adminSetApiProductPrice } from '../services/adminManualApi.js';
+import { fetchOtpServicePopularity, getCachedOtpPopularity, sortOtpProductsByPopularity, extractOtpAppKey, buildOtpAppStats } from '../services/otpApi.js';
 import { formatVnd, escapeHtml, showToast } from './uiCommon.js';
+
+let latestAdminProducts = [];
+let adminPopularityLoaded = false;
 
 function getSyncPricingConfig() {
   const mode = document.getElementById('admin-sync-pricing-mode')?.value === 'flat' ? 'flat' : 'tiered';
@@ -24,29 +28,53 @@ function syncPricingModeUi() {
   if (flatFields) flatFields.hidden = mode !== 'flat';
 }
 
+const getApiSellPrice = (p) => {
+  const vals = Object.values(p?.variantPrices || {}).map((v) => Math.round(Number(v) || 0)).filter((v) => v >= 1000);
+  return vals.length > 0 ? Math.min(...vals) : Math.round(Number(p?.price) || 0);
+};
+
 export function renderAdminApiProducts(products = []) {
   const container = document.getElementById('admin-api-products-list');
   if (!container) return;
+  latestAdminProducts = products || [];
 
-  const apiProducts = (products || []).filter((p) => p.fulfillmentType === 'external_api');
-  if (apiProducts.length === 0) {
+  const allApi = latestAdminProducts.filter((p) => p.fulfillmentType === 'external_api');
+  if (allApi.length === 0) {
     container.innerHTML = '<div class="empty-state">Chưa có sản phẩm nào dùng nguồn <code>external_api</code>. Chọn nguồn ở trên và bấm <strong>Đồng bộ ngay</strong>.</div>';
     return;
   }
 
+  const q = (document.getElementById('admin-provider-search')?.value || '').trim().toLowerCase();
+  const popMap = getCachedOtpPopularity();
+  const filtered = allApi.filter((p) => {
+    const extId = String(p.externalServiceId || p.providerConfig?.serviceId || '').toLowerCase();
+    return !q || String(p.name || '').toLowerCase().includes(q) || extId.includes(q);
+  });
+  if (filtered.length === 0) {
+    container.innerHTML = '<div class="empty-state">Không tìm thấy dịch vụ nào khớp với từ khóa tìm kiếm.</div>';
+    return;
+  }
+  const apiProducts = sortOtpProductsByPopularity(filtered, popMap, 'anchor', getApiSellPrice);
+  const appStats = buildOtpAppStats(apiProducts, popMap, getApiSellPrice);
+
   const rowsHtml = apiProducts.map((p) => {
     const cost = Math.round(Number(p.providerConfig?.cost_price || 0));
-    const sellPrices = Object.values(p.variantPrices || {}).map((v) => Math.round(Number(v) || 0)).filter((v) => v >= 1000);
-    const sell = sellPrices.length > 0 ? Math.min(...sellPrices) : Math.round(Number(p.price) || 0);
+    const sell = getApiSellPrice(p);
     const profit = sell - cost;
     const profitColor = profit >= 0 ? 'var(--color-secondary)' : 'var(--color-error)';
     const providerLabel = `${p.providerCode || p.providerConfig?.provider || 'hupsms'} • ${p.providerConfig?.category || 'api'}`;
     const isActive = p.isActive !== false;
     const isLocked = p.providerConfig?.custom_price === true;
+    const rentCount = Math.max(0, Number(popMap?.[p.id] || 0));
+    const stat = appStats.get(extractOtpAppKey(p.name));
+    const hasRange = Boolean(stat && stat.count >= 2 && stat.maxPrice > stat.minPrice);
+    const anchorTag = hasRange && sell === stat.maxPrice ? '<span class="otp-pos-badge is-anchor">👑 Tỷ lệ cao</span>' : '';
+    const savingTag = hasRange && sell === stat.minPrice ? '<span class="otp-pos-badge is-saving">Tiết kiệm</span>' : '';
+    const countTag = rentCount >= 5 ? `<span class="otp-pop-badge is-count">Đã thuê ${rentCount} lượt</span>` : '';
     return `
       <tr>
         <td data-label="Dịch vụ">
-          <strong>${escapeHtml(p.name)}</strong>
+          <div class="otp-service-title-row"><strong>${escapeHtml(p.name)}</strong>${anchorTag}${savingTag}${countTag}</div>
           <div class="acc-order-sub">ID nguồn: ${escapeHtml(String(p.externalServiceId || p.providerConfig?.serviceId || '—'))}</div>
         </td>
         <td data-label="Web nguồn"><span class="card-cat">${escapeHtml(providerLabel)}</span></td>
@@ -135,8 +163,19 @@ export function bindAdminProviderEvents({ state, refreshCatalogUi }) {
   };
 
   const adminView = document.getElementById('view-admin');
+  if (!adminPopularityLoaded) {
+    adminPopularityLoaded = true;
+    fetchOtpServicePopularity().then(() => {
+      if (latestAdminProducts.length > 0) renderAdminApiProducts(latestAdminProducts);
+    });
+  }
   adminView?.addEventListener('change', (e) => {
     if (e.target.id === 'admin-sync-pricing-mode') syncPricingModeUi();
+  });
+  adminView?.addEventListener('input', (e) => {
+    if (e.target.id === 'admin-provider-search') {
+      renderAdminApiProducts(latestAdminProducts.length > 0 ? latestAdminProducts : state.products);
+    }
   });
   adminView?.addEventListener('submit', (e) => {
     if (e.target.id !== 'admin-sync-provider-form') return;

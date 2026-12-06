@@ -5,6 +5,7 @@ import {
   adjustWalletBalance,
   formatVnd,
   generateRandomCode,
+  safeErrorMessage,
   sanitizeTelegramText,
   sendTelegramAlert,
   verifySupabaseUser,
@@ -46,13 +47,17 @@ serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const productId = String(body.productId || "").trim();
-    let qty = Math.max(1, Math.min(50, Math.round(Number(body.quantity) || 1)));
-    const duration = normalizeDurationLabel(String(body.duration || "1 Tháng"));
-    const accountType = String(body.accountType || "TK cấp sẵn").trim();
-    const contact = String(body.contact || "").trim();
-    const network = String(body.network || "").trim().slice(0, 32);
-    const voucherCode = String(body.voucherCode || "").trim().toUpperCase();
+    const productId = typeof body.productId === "string" ? body.productId.trim().slice(0, 100) : "";
+    const rawQty = body.quantity === undefined ? 1 : Number(body.quantity);
+    if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 50) {
+      return jsonRes({ ok: false, error: "Số lượng mua phải là số nguyên từ 1 đến 50." }, 400);
+    }
+    let qty = rawQty;
+    const duration = normalizeDurationLabel(String(body.duration || "1 Tháng").slice(0, 48));
+    const accountType = String(body.accountType || "TK cấp sẵn").trim().slice(0, 48);
+    const contact = typeof body.contact === "string" ? body.contact.trim().slice(0, 160) : "";
+    const network = typeof body.network === "string" ? body.network.trim().slice(0, 32) : "";
+    const voucherCode = typeof body.voucherCode === "string" ? body.voucherCode.trim().toUpperCase().slice(0, 32) : "";
     const trafficSource = String(body.trafficSource || "Wallet").trim().slice(0, 64);
 
     if (!productId || !contact) return jsonRes({ ok: false, error: "Thiếu thông tin sản phẩm hoặc liên hệ." }, 400);
@@ -177,8 +182,9 @@ serve(async (req) => {
 
     const insRes = await fetch(`${SUPABASE_URL}/rest/v1/orders`, { method: "POST", headers: svcHeaders, body: JSON.stringify({ ...baseOrder, status: "pending" }) });
     if (!insRes.ok) {
+      console.error("[purchase-with-wallet insert error]", await insRes.text().catch(() => ""));
       const refund = await adjustWalletBalance(SUPABASE_URL, svcHeaders, { userId: user.id, delta: totalAmount, type: "refund", ref: orderCode, note: `Hoàn tiền lỗi tạo đơn (#${orderCode})` });
-      return jsonRes({ ok: false, balance: refund.ok ? refund.balance : deduct.balance, error: await insRes.text() }, 400);
+      return jsonRes({ ok: false, balance: refund.ok ? refund.balance : deduct.balance, error: "Không thể tạo đơn hàng lúc này, đã hoàn tiền về ví." }, 400);
     }
 
     const rpcName = isManual ? "fulfill_manual_order" : "fulfill_order";
@@ -195,7 +201,8 @@ serve(async (req) => {
     await alertAdmin(`[ĐƠN THANH TOÁN VÍ]\nMã đơn: #${orderCode}\nSản phẩm: ${sanitizeTelegramText(baseOrder.product_name, 100)}\nTrạng thái: ${finalOrder.status}\nGiá: ${formatVnd(totalAmount)}\nKhách: ${sanitizeTelegramText(contact, 120)}`);
     return jsonRes({ ok: true, data: finalOrder, balance: deduct.balance });
   } catch (err) {
-    return jsonRes({ ok: false, error: String(err) }, 400);
+    console.error("[purchase-with-wallet error]", err);
+    return jsonRes({ ok: false, error: safeErrorMessage(err) }, 400);
   }
 });
 

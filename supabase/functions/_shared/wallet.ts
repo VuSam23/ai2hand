@@ -45,6 +45,13 @@ export async function sendTelegramAlert(botToken: string, chatId: string, text: 
   }
 }
 
+export function safeErrorMessage(err: unknown, fallback = "Yêu cầu không hợp lệ hoặc lỗi hệ thống."): string {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  if (!msg) return fallback;
+  if (/stack|at\s+\w+\s*\(|postgrest|pg_|relation\s+"|column\s+"|syntax error|pgrst/i.test(msg)) return fallback;
+  return msg.slice(0, 220);
+}
+
 export async function verifySupabaseUser(
   supabaseUrl: string,
   serviceKey: string,
@@ -56,8 +63,29 @@ export async function verifySupabaseUser(
     headers: { apikey: serviceKey, Authorization: `Bearer ${token}` },
   });
   if (!res.ok) return null;
-  const user = await res.json();
+  const user = await res.json().catch(() => null);
   return user?.id && user?.email ? { id: String(user.id), email: String(user.email) } : null;
+}
+
+export async function verifyAdminUser(
+  supabaseUrl: string,
+  serviceKey: string,
+  authHeader: string,
+  adminEmailsRaw = ""
+): Promise<{ status: 200 | 401 | 403; email: string; id?: string }> {
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return { status: 401, email: "" };
+  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { apikey: serviceKey, Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return { status: 401, email: "" };
+  const user = await res.json().catch(() => null);
+  const email = String(user?.email ?? "").trim().toLowerCase();
+  if (!user?.id || !email) return { status: 401, email: "" };
+  const role = String(user?.app_metadata?.role || user?.user_metadata?.role || "").toLowerCase();
+  const allowed = adminEmailsRaw.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+  const isAllowed = role === "admin" || (allowed.length > 0 ? allowed.includes(email) : email === "admin@gmail.com");
+  return isAllowed ? { status: 200, email, id: String(user.id) } : { status: 403, email };
 }
 
 export async function adjustWalletBalance(

@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createPayosPaymentLink } from "../_shared/payos.ts";
 import { getProviderAdapter } from "../_shared/providers/registry.ts";
 import { buildCorsHeaders, isOriginAllowed, jsonCorsResponse } from "../_shared/cors.ts";
-import { verifySupabaseUser, generateRandomCode } from "../_shared/wallet.ts";
+import { verifySupabaseUser, generateRandomCode, safeErrorMessage } from "../_shared/wallet.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -58,7 +58,10 @@ async function createPayosAndInsertOrder(
     headers: { ...svcHeaders, Prefer: "return=representation" },
     body: JSON.stringify(orderBody),
   });
-  if (!insRes.ok) return jsonRes({ ok: false, error: await insRes.text() }, 400);
+  if (!insRes.ok) {
+    console.error("[create-order insert error]", await insRes.text().catch(() => ""));
+    return jsonRes({ ok: false, error: "Không thể lưu đơn hàng lúc này." }, 400);
+  }
   const created = await insRes.json();
   const row = Array.isArray(created) && created[0] ? created[0] : orderBody;
   return jsonRes({
@@ -141,13 +144,17 @@ serve(async (req) => {
       );
     }
 
-    const productId = String(body.productId || "").trim();
-    let qty = Math.max(1, Math.min(50, Math.round(Number(body.quantity) || 1)));
-    const duration = normalizeDurationLabel(String(body.duration || "1 Tháng"));
-    const accountType = String(body.accountType || "TK cấp sẵn").trim();
-    const contact = String(body.contact || "").trim();
-    const network = String(body.network || "").trim().slice(0, 32);
-    const voucherCode = String(body.voucherCode || "").trim().toUpperCase();
+    const productId = typeof body.productId === "string" ? body.productId.trim().slice(0, 100) : "";
+    const rawQty = body.quantity === undefined ? 1 : Number(body.quantity);
+    if (!Number.isInteger(rawQty) || rawQty < 1 || rawQty > 50) {
+      return jsonRes({ ok: false, error: "Số lượng mua phải là số nguyên từ 1 đến 50." }, 400);
+    }
+    let qty = rawQty;
+    const duration = normalizeDurationLabel(String(body.duration || "1 Tháng").slice(0, 48));
+    const accountType = String(body.accountType || "TK cấp sẵn").trim().slice(0, 48);
+    const contact = typeof body.contact === "string" ? body.contact.trim().slice(0, 160) : "";
+    const network = typeof body.network === "string" ? body.network.trim().slice(0, 32) : "";
+    const voucherCode = typeof body.voucherCode === "string" ? body.voucherCode.trim().toUpperCase().slice(0, 32) : "";
 
     if (!productId || !contact) {
       return jsonRes({ ok: false, error: "Thiếu thông tin gói sản phẩm hoặc liên hệ." }, 400);
@@ -279,6 +286,7 @@ serve(async (req) => {
       jsonRes
     );
   } catch (err) {
-    return jsonRes({ ok: false, error: String(err) }, 400);
+    console.error("[create-order error]", err);
+    return jsonRes({ ok: false, error: safeErrorMessage(err) }, 400);
   }
 });

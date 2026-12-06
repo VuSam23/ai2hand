@@ -2,78 +2,34 @@
  * js/ui/uiOtp.js — Trang Thuê SIM Nhận Mã OTP (#view-otp)
  */
 import { isUserLoggedIn } from '../services/adminApi.js';
-import { callOtpAction, rentOtpViaWallet, updateOrderNote, parseOtpOrderState, applyOtpResultToOrder } from '../services/otpApi.js';
+import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder } from '../services/otpApi.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
 import { syncWalletUi } from './uiWallet.js';
 import { formatVnd, showToast, copyText } from './uiCommon.js';
 import { openConfirmDialog } from './uiDialog.js';
+import { syncOtpPageWatchers } from './uiOtpWatchers.js';
 import {
   getOtpProducts, getSelectedOtpProduct, renderOtpServiceList, renderOtpSessionsList,
   buildRentedPhoneDirectory, findMatchingHistoryService, renderRentedDirectory,
 } from './uiOtpRender.js';
 
-let pageCountdownTimer = null;
-let pagePollTimer = null;
-let isPagePolling = false;
 let selectedHistoryService = 'all';
+let hasLoadedPopularity = false;
 const noteDrafts = new Map();
-
-function stopOtpPageWatchers() {
-  if (pageCountdownTimer) { clearInterval(pageCountdownTimer); pageCountdownTimer = null; }
-  if (pagePollTimer) { clearInterval(pagePollTimer); pagePollTimer = null; }
-}
-
-function syncOtpPageWatchers(state) {
-  const sec = document.getElementById('view-otp');
-  const pending = (state.orders || []).filter((o) => parseOtpOrderState(o).isPending);
-  if (!sec || sec.hidden || pending.length === 0) return stopOtpPageWatchers();
-
-  const tickCountdowns = () => {
-    const view = document.getElementById('view-otp');
-    if (!view || view.hidden) return stopOtpPageWatchers();
-    const els = view.querySelectorAll('.otp-page-countdown[data-otp-expire]');
-    if (els.length === 0) return;
-    const now = Date.now();
-    let expiredNow = false;
-    els.forEach((el) => {
-      const secLeft = Math.max(0, Math.floor((Number(el.dataset.otpExpire || 0) - now) / 1000));
-      el.textContent = `${String(Math.floor(secLeft / 60)).padStart(2, '0')}:${String(secLeft % 60).padStart(2, '0')}`;
-      if (secLeft === 0) expiredNow = true;
-    });
-    if (expiredNow) renderOtpView(state);
-  };
-
-  tickCountdowns();
-  if (!pageCountdownTimer) pageCountdownTimer = setInterval(tickCountdowns, 1000);
-  if (!pagePollTimer) {
-    pagePollTimer = setInterval(async () => {
-      if (isPagePolling) return;
-      const view = document.getElementById('view-otp');
-      const active = (state.orders || []).filter((o) => parseOtpOrderState(o).isPending);
-      if (!view || view.hidden || active.length === 0) return stopOtpPageWatchers();
-      isPagePolling = true;
-      try {
-        let dirty = false;
-        for (const ord of active) {
-          const res = await callOtpAction(ord.orderCode, 'check').catch(() => null);
-          if (!res) continue;
-          if (applyOtpResultToOrder(ord, res)) dirty = true;
-          if (res.status === 'success' && res.otp) showToast(`Đã nhận OTP #${ord.orderCode}: ${res.otp}`, 'success');
-        }
-        if (dirty) renderOtpView(state);
-      } finally {
-        isPagePolling = false;
-      }
-    }, 5000);
-  }
-}
 
 export function renderOtpView(state) {
   const otpProducts = getOtpProducts(state);
   renderOtpServiceList(state, otpProducts);
   selectedHistoryService = renderRentedDirectory(state, selectedHistoryService);
   renderOtpSessionsList(state, noteDrafts);
-  syncOtpPageWatchers(state);
+  syncOtpPageWatchers(state, () => renderOtpView(state));
+  if (!hasLoadedPopularity) {
+    hasLoadedPopularity = true;
+    fetchOtpServicePopularity().then((map) => {
+      state.otpPopularity = map;
+      if (state.activeView === 'otp') renderOtpServiceList(state, getOtpProducts(state));
+    });
+  }
 }
 
 export function bindOtpEvents({ state, switchView }) {
@@ -169,18 +125,42 @@ export function bindOtpEvents({ state, switchView }) {
     }
   };
 
-  document.getElementById('otp-service-search')?.addEventListener('input', () => renderOtpServiceList(state, getOtpProducts(state)));
+  const syncServiceAndHistory = (autoSelectFirst = false) => {
+    const otpProducts = getOtpProducts(state);
+    renderOtpServiceList(state, otpProducts, { autoSelectFirst });
+    const match = findMatchingHistoryService(buildRentedPhoneDirectory(state.orders || []), getSelectedOtpProduct(state, otpProducts));
+    selectedHistoryService = match || 'all';
+    renderRentedDirectory(state, selectedHistoryService);
+  };
+
+  document.getElementById('otp-service-search')?.addEventListener('input', () => syncServiceAndHistory(true));
   document.getElementById('otp-session-search')?.addEventListener('input', () => renderOtpSessionsList(state, noteDrafts));
+
+  document.getElementById('otp-filter-bar')?.addEventListener('click', (e) => {
+    const sortChip = e.target.closest('[data-otp-sort]');
+    if (sortChip) {
+      state.otpSortMode = sortChip.dataset.otpSort === 'cheapest' ? 'cheapest' : 'anchor';
+      document.querySelectorAll('#otp-filter-bar [data-otp-sort]').forEach((b) => {
+        const active = b.dataset.otpSort === state.otpSortMode;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', String(active));
+      });
+      return syncServiceAndHistory(true);
+    }
+    const smsBtn = e.target.closest('#otp-sms-only-toggle');
+    if (smsBtn) {
+      state.otpSmsOnly = !state.otpSmsOnly;
+      smsBtn.classList.toggle('is-active', state.otpSmsOnly);
+      smsBtn.setAttribute('aria-pressed', String(state.otpSmsOnly));
+      syncServiceAndHistory(true);
+    }
+  });
 
   document.getElementById('otp-service-list')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-otp-product-id]');
     if (!btn) return;
     state.selectedOtpProductId = btn.dataset.otpProductId;
-    const otpProducts = getOtpProducts(state);
-    renderOtpServiceList(state, otpProducts);
-    const match = findMatchingHistoryService(buildRentedPhoneDirectory(state.orders || []), getSelectedOtpProduct(state, otpProducts));
-    selectedHistoryService = match || 'all';
-    renderRentedDirectory(state, selectedHistoryService);
+    syncServiceAndHistory(false);
   });
 
   document.getElementById('otp-network-options')?.addEventListener('click', (e) => {

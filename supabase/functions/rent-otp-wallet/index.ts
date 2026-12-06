@@ -4,6 +4,7 @@ import { getProviderAdapter } from "../_shared/providers/registry.ts";
 import {
   adjustWalletBalance,
   formatVnd,
+  safeErrorMessage,
   sanitizeTelegramText,
   sendTelegramAlert,
   verifySupabaseUser,
@@ -47,13 +48,13 @@ serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const productId = String(body.productId || "").trim();
-    const network = String(body.network || "").trim().slice(0, 32);
-    const prefix = String(body.prefix || "").trim().slice(0, 16);
-    const rawReRent = String(body.reRentPhone || "").trim();
-    const userNote = String(body.userNote || "").trim().slice(0, 200);
+    const productId = typeof body.productId === "string" ? body.productId.trim().slice(0, 100) : "";
+    const network = typeof body.network === "string" ? body.network.trim().slice(0, 32) : "";
+    const prefix = typeof body.prefix === "string" ? body.prefix.trim().slice(0, 16) : "";
+    const rawReRent = body.reRentPhone === undefined || body.reRentPhone === null ? "" : (typeof body.reRentPhone === "string" ? body.reRentPhone.trim() : "INVALID");
+    const userNote = typeof body.userNote === "string" ? body.userNote.trim().slice(0, 200) : "";
     const reRentDigits = rawReRent.replace(/\D/g, "");
-    if (rawReRent && (reRentDigits.length < 9 || reRentDigits.length > 11)) {
+    if (rawReRent && (/[a-zA-Z]/.test(rawReRent) || reRentDigits.length < 9 || reRentDigits.length > 11)) {
       return jsonRes({ ok: false, error: "Số điện thoại thuê lại phải gồm 9–11 chữ số hợp lệ." }, 400);
     }
     if (!productId) return jsonRes({ ok: false, error: "Thiếu productId dịch vụ OTP." }, 400);
@@ -138,7 +139,8 @@ serve(async (req) => {
         body: JSON.stringify(orderBody),
       });
       if (!insRes.ok) {
-        return jsonRes({ ok: false, error: await insRes.text() }, 500);
+        console.error("[rent-otp-wallet insert error]", await insRes.text().catch(() => ""));
+        return jsonRes({ ok: false, error: "Không thể lưu đơn hàng OTP, vui lòng liên hệ Admin đối soát." }, 500);
       }
       const created = await insRes.json();
       return jsonRes({
@@ -206,7 +208,8 @@ serve(async (req) => {
       502
     );
   } catch (err) {
-    return jsonRes({ ok: false, error: String(err) }, 400);
+    console.error("[rent-otp-wallet error]", err);
+    return jsonRes({ ok: false, error: safeErrorMessage(err) }, 400);
   }
 });
 

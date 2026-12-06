@@ -164,3 +164,114 @@ export function parseOtpOrderState(order) {
 
   return { isOtp: true, phone, otp, smsContent, expireMs, isCancelled, isExpired, isPending };
 }
+
+export const POPULAR_OTP_KEYWORDS = [
+  'shopee', 'facebook', 'telegram', 'google', 'gmail', 'tiktok', 'zalo', 'discord',
+  'instagram', 'whatsapp', 'apple', 'lazada', 'grab', 'momo', 'openai', 'chatgpt',
+];
+
+let cachedPopularityMap = null;
+let popularityPromise = null;
+
+export function getCachedOtpPopularity() {
+  return cachedPopularityMap || {};
+}
+
+export async function fetchOtpServicePopularity(forceRefresh = false) {
+  if (!forceRefresh && cachedPopularityMap) return cachedPopularityMap;
+  if (!forceRefresh && popularityPromise) return popularityPromise;
+  if (!isSupabaseConfigured()) return {};
+  popularityPromise = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(`${SUPABASE_CONFIG.restUrl.replace(/\/$/, '')}/rpc/get_otp_service_popularity`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          apikey: SUPABASE_CONFIG.publishableKey.trim(),
+          'Content-Type': 'application/json',
+        },
+        body: '{}',
+      });
+      if (!res.ok) return {};
+      const rows = await res.json().catch(() => []);
+      if (!Array.isArray(rows)) return {};
+      const map = {};
+      rows.forEach((r) => {
+        const pid = String(r?.product_id || '').trim();
+        if (pid) map[pid] = Math.max(0, Number(r?.rent_count) || 0);
+      });
+      cachedPopularityMap = map;
+      return map;
+    } catch {
+      return {};
+    } finally {
+      clearTimeout(timer);
+      popularityPromise = null;
+    }
+  })();
+  return popularityPromise;
+}
+
+export function extractOtpAppKey(name = '') {
+  const lower = String(name || '').toLowerCase();
+  const kwIdx = POPULAR_OTP_KEYWORDS.findIndex((kw) => lower.includes(kw));
+  if (kwIdx !== -1) return `kw:${POPULAR_OTP_KEYWORDS[kwIdx]}`;
+  return lower
+    .replace(/\(\s*call\s*only\s*\)/gi, '')
+    .replace(/[-–•|]*\s*(?:server|sv)\s*\d+\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim() || 'other';
+}
+
+export function buildOtpAppStats(products = [], popularityMap = {}, getPrice = (p) => Number(p?.price) || 0) {
+  const stats = new Map();
+  for (const p of products) {
+    const key = extractOtpAppKey(p?.name);
+    const rent = Math.max(0, Number(popularityMap?.[p?.id] || 0));
+    const price = Math.max(0, Number(getPrice(p)) || 0);
+    const prev = stats.get(key) || { count: 0, totalRent: 0, minPrice: Infinity, maxPrice: 0, kwScore: 0 };
+    if (!prev.kwScore && key.startsWith('kw:')) {
+      const kwIdx = POPULAR_OTP_KEYWORDS.indexOf(key.slice(3));
+      if (kwIdx !== -1) prev.kwScore = (POPULAR_OTP_KEYWORDS.length - kwIdx) * 10;
+    }
+    prev.count += 1;
+    prev.totalRent += rent;
+    if (price > 0) {
+      prev.minPrice = Math.min(prev.minPrice, price);
+      prev.maxPrice = Math.max(prev.maxPrice, price);
+    }
+    stats.set(key, prev);
+  }
+  stats.forEach((s) => { s.appScore = s.totalRent * 1000 + s.kwScore; });
+  return stats;
+}
+
+export function sortOtpProductsByPopularity(
+  products = [],
+  popularityMap = {},
+  mode = 'anchor',
+  getPrice = (p) => Number(p?.price) || 0
+) {
+  const appStats = buildOtpAppStats(products, popularityMap, getPrice);
+  return [...products].sort((a, b) => {
+    const priceA = Math.max(0, Number(getPrice(a)) || 0);
+    const priceB = Math.max(0, Number(getPrice(b)) || 0);
+    const keyA = extractOtpAppKey(a?.name);
+    const keyB = extractOtpAppKey(b?.name);
+    const scoreA = appStats.get(keyA)?.appScore || 0;
+    const scoreB = appStats.get(keyB)?.appScore || 0;
+
+    if (mode === 'cheapest') {
+      if (priceA !== priceB) return priceA - priceB;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return String(a?.name || '').localeCompare(String(b?.name || ''), 'vi');
+    }
+
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    if (keyA !== keyB) return keyA.localeCompare(keyB, 'vi');
+    if (priceB !== priceA) return priceB - priceA;
+    return String(a?.name || '').localeCompare(String(b?.name || ''), 'vi');
+  });
+}

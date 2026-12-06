@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
 import { getProviderAdapter } from "../_shared/providers/registry.ts";
-import { adjustWalletBalance, formatVnd, verifySupabaseUser } from "../_shared/wallet.ts";
+import { adjustWalletBalance, formatVnd, safeErrorMessage, verifySupabaseUser } from "../_shared/wallet.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -35,8 +35,10 @@ serve(async (req) => {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const orderCode = String(body.orderId || body.orderCode || "").trim();
-    const action = String(body.action || "").trim().toLowerCase();
+    const orderCode = typeof body.orderId === "string" || typeof body.orderCode === "string"
+      ? String(body.orderId || body.orderCode || "").trim().slice(0, 64)
+      : "";
+    const action = typeof body.action === "string" ? body.action.trim().toLowerCase() : "";
     if (!orderCode || (action !== "check" && action !== "cancel")) {
       return jsonRes({ ok: false, error: "Thiếu orderId hoặc action không hợp lệ ('check' | 'cancel')." }, 400);
     }
@@ -47,10 +49,12 @@ serve(async (req) => {
       `${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}&select=*&limit=1`,
       { headers: svcHeaders }
     );
-    if (!orderRes.ok) return jsonRes({ ok: false, error: await orderRes.text() }, 400);
-    const rows = await orderRes.json();
+    if (!orderRes.ok) return jsonRes({ ok: false, error: "Không thể truy vấn đơn hàng." }, 400);
+    const rows = await orderRes.json().catch(() => []);
     const order = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
-    if (!order) return jsonRes({ ok: false, error: "Không tìm thấy đơn hàng thuộc tài khoản của bạn." }, 404);
+    if (!order || String(order.user_id || "") !== user.id) {
+      return jsonRes({ ok: false, error: "Không tìm thấy đơn hàng thuộc tài khoản của bạn." }, 404);
+    }
 
     const providerOrderId = String(order.provider_order_id || "").trim();
     if (!providerOrderId) return jsonRes({ ok: false, error: "Đơn hàng này không có mã thuê OTP đối tác." }, 400);
@@ -193,12 +197,20 @@ serve(async (req) => {
         ref: orderCode,
         note: `Hoàn tiền hủy số OTP (#${orderCode})`,
       });
+      if (!refRes.ok && !refRes.duplicate) {
+        await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}&status=eq.processing`, {
+          method: "PATCH",
+          headers: svcHeaders,
+          body: JSON.stringify({ status: "pending_manual", raw_provider_response: cancelRes.rawResponse }),
+        });
+        return jsonRes({ ok: false, error: "Đã hủy số nhưng hoàn tiền tạm lỗi, đơn đã chuyển Admin đối soát." }, 500);
+      }
       if (refRes.ok) nextBalance = refRes.balance;
     }
 
     const phone = extractPhone(order);
     const deliveredCred = `SĐT: ${phone} (Đã hủy & hoàn ${formatVnd(refundAmount)} vào ví)`;
-    await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}`, {
+    await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}&status=eq.processing`, {
       method: "PATCH",
       headers: svcHeaders,
       body: JSON.stringify({
@@ -218,6 +230,7 @@ serve(async (req) => {
       raw_provider_response: cancelRes.rawResponse,
     });
   } catch (err) {
-    return jsonRes({ ok: false, error: String(err) }, 400);
+    console.error("[otp-action error]", err);
+    return jsonRes({ ok: false, error: safeErrorMessage(err) }, 400);
   }
 });
