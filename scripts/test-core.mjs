@@ -25,6 +25,7 @@ const promoApi = await import('../js/services/promoApi.js');
 const uiStore = await import('../js/ui/uiStore.js');
 const prebuiltGuide = await import('../js/ui/uiPrebuiltGuide.js');
 const otpApi = await import('../js/services/otpApi.js');
+const otpGrouping = await import('../js/services/otpGrouping.js');
 
 test('1. RBAC: isAdminLoggedIn() chi true voi admin@gmail.com va false voi khach/demo', async () => {
   adminApi.adminLogout();
@@ -331,6 +332,31 @@ test('5. Bien the ton kho, Cap thu cong, Promo va Cheapest Variant', () => {
   assert.equal(otpApi.isOtpOutOfStock(fbLow), true);
   const sortedOos = otpApi.sortOtpProductsByPopularity([fbLow, fbHighOos, fbMid], {}, 'anchor', (p) => p.price);
   assert.deepEqual(sortedOos.map((p) => p.id), ['otp-fb-sv2', 'otp-fb-sv1', 'otp-fb-sv3']);
+
+  assert.equal(otpGrouping.normalizeAppGroupName('Shopee VIP'), 'Shopee');
+  assert.equal(otpGrouping.normalizeAppGroupName('Shopee (Call Only) 2'), 'Shopee');
+  assert.equal(otpGrouping.normalizeAppGroupName('Shopee (SMS)'), 'Shopee');
+  assert.equal(otpGrouping.normalizeAppGroupName('Shopee 2'), 'Shopee');
+  assert.equal(otpGrouping.normalizeAppGroupName('ShopeeFood Server 247'), 'ShopeeFood');
+  assert.equal(otpGrouping.normalizeAppGroupName('Google/Gmail 2'), 'Google/Gmail');
+  const sfProd = mappers.normalizeProduct({
+    id: 'otp-sf-1', name: 'ShopeeFood', price: 4000, is_active: true, fulfillment_type: 'external_api',
+    provider_config: { provider: 'hupsms', category: 'otp', serviceId: 20 },
+  });
+  const shpSms = mappers.normalizeProduct({
+    id: 'otp-shp-1', name: 'Shopee (SMS)', price: 7000, is_active: true, fulfillment_type: 'external_api',
+    provider_config: { provider: 'hupsms', category: 'otp', serviceId: 21 },
+  });
+  const shpVip = mappers.normalizeProduct({
+    id: 'otp-shp-2', name: 'Shopee VIP', price: 9500, is_active: true, fulfillment_type: 'external_api',
+    provider_config: { provider: 'hupsms', category: 'otp', serviceId: 22 },
+  });
+  const grouped = otpGrouping.groupOtpProducts([shpSms, sfProd, shpVip], { getPrice: (p) => p.price });
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].groupName, 'Shopee');
+  assert.equal(grouped[0].minPrice, 7000);
+  assert.equal(grouped[0].maxPrice, 9500);
+  assert.deepEqual(grouped[0].items.map((p) => p.id), ['otp-shp-2', 'otp-shp-1']);
 
   const topupOrder = mappers.normalizeOrder({
     order_code: 'ACCTOPUP1',

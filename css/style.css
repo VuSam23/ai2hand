@@ -321,7 +321,21 @@
 .otp-search-wrap { position: relative; margin-bottom: 0.75rem; }
 .otp-search-wrap .search-icon { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: var(--color-ink-subtle); pointer-events: none; }
 .otp-search-wrap .search-input { width: 100%; padding-left: 2.25rem; }
-.otp-service-list { display: flex; flex-direction: column; gap: 0.45rem; max-height: 360px; overflow-y: auto; padding-right: 0.2rem; }
+.otp-service-list { display: flex; flex-direction: column; gap: 0.45rem; max-height: 440px; overflow-y: auto; padding-right: 0.2rem; }
+.otp-group-wrap { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; }
+.otp-group-card { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.7rem 0.85rem; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); text-align: left; cursor: pointer; transition: border-color 0.15s, background-color 0.15s; }
+.otp-group-card:hover { border-color: var(--color-primary); background: var(--color-surface-low); }
+.otp-group-card.is-open { border-color: var(--color-primary); background: #eff6ff; }
+.otp-group-card.is-out-of-stock { opacity: 0.62; background: #f8fafc; }
+.otp-group-left { min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.otp-group-title-row { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.otp-group-name { font-size: 0.92rem; font-weight: 800; color: var(--color-ink); }
+.otp-group-sub { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; color: var(--color-ink-muted); }
+.otp-group-right { display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
+.otp-group-price { font-size: 0.84rem; font-weight: 800; color: var(--color-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.otp-group-arrow { font-size: 0.85rem; color: var(--color-ink-muted); transition: transform 0.16s ease; display: inline-block; }
+.otp-group-card.is-open .otp-group-arrow { transform: rotate(180deg); color: var(--color-primary); }
+.otp-group-children { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.45rem; border: 1px solid #dbeafe; border-radius: var(--radius-md); background: #f8fafc; margin-left: 0.35rem; }
 .otp-service-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 0.8rem; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); text-align: left; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
 .otp-service-item:hover { border-color: var(--color-primary); background: var(--color-surface-low); }
 .otp-service-item.is-selected { border-color: var(--color-primary); background: var(--color-surface-high); box-shadow: 0 0 0 1px var(--color-primary); }

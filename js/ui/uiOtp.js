@@ -2,7 +2,8 @@
  * js/ui/uiOtp.js — Trang Thuê SIM Nhận Mã OTP (#view-otp)
  */
 import { isUserLoggedIn } from '../services/adminApi.js';
-import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder, isOtpOutOfStock, extractOtpAppKey } from '../services/otpApi.js';
+import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder, isOtpOutOfStock } from '../services/otpApi.js';
+import { normalizeAppGroupName } from '../services/otpGrouping.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
 import { syncWalletUi } from './uiWallet.js';
 import { formatVnd, showToast, copyText } from './uiCommon.js';
@@ -82,7 +83,9 @@ export function bindOtpEvents({ state, switchView }) {
         const untilIso = err.outOfStockUntil || new Date(Date.now() + 10 * 60 * 1000).toISOString();
         prod.outOfStockUntil = prod.out_of_stock_until = untilIso;
         invalidateOtpSortCache();
-        const nextProd = getOtpProducts(state).find((p) => p.id !== prod.id && extractOtpAppKey(p.name) === extractOtpAppKey(prod.name) && !isOtpOutOfStock(p));
+        const grp = normalizeAppGroupName(prod.name);
+        state.expandedOtpGroup = grp;
+        const nextProd = getOtpProducts(state).find((p) => p.id !== prod.id && normalizeAppGroupName(p.name) === grp && !isOtpOutOfStock(p));
         state.selectedOtpProductId = nextProd ? nextProd.id : prod.id;
         state.otpAllowSelectOos = !nextProd;
         syncServiceAndHistory(false);
@@ -105,6 +108,7 @@ export function bindOtpEvents({ state, switchView }) {
     const otpProducts = getOtpProducts(state);
     const targetProd = otpProducts.find((p) => p.id === productId) || getSelectedOtpProduct(state, otpProducts);
     if (!targetProd) return showToast('Dịch vụ OTP của phiên này hiện không khả dụng.', 'error');
+    state.expandedOtpGroup = normalizeAppGroupName(targetProd.name);
     state.selectedOtpProductId = targetProd.id;
     renderOtpServiceList(state, otpProducts);
     const ord = (state.orders || []).find((o) => o.orderCode === orderCode);
@@ -135,9 +139,9 @@ export function bindOtpEvents({ state, switchView }) {
     }
   };
 
-  const syncServiceAndHistory = (autoSelectFirst = false) => {
+  const syncServiceAndHistory = (autoSelectFirst = false, { autoExpandSearch = false } = {}) => {
     const otpProducts = getOtpProducts(state);
-    renderOtpServiceList(state, otpProducts, { autoSelectFirst });
+    renderOtpServiceList(state, otpProducts, { autoSelectFirst, autoExpandSearch });
     const match = findMatchingHistoryService(buildRentedPhoneDirectory(state.orders || []), getSelectedOtpProduct(state, otpProducts));
     selectedHistoryService = match || 'all';
     renderRentedDirectory(state, selectedHistoryService);
@@ -147,44 +151,48 @@ export function bindOtpEvents({ state, switchView }) {
   document.getElementById('otp-service-search')?.addEventListener('input', () => {
     clearTimeout(serviceSearchTimer);
     serviceSearchTimer = setTimeout(() => {
-      state.otpServiceRenderLimit = 50;
-      syncServiceAndHistory(true);
+      state.otpServiceRenderLimit = 40;
+      syncServiceAndHistory(true, { autoExpandSearch: true });
     }, 180);
   });
   document.getElementById('otp-session-search')?.addEventListener('input', () => renderOtpSessionsList(state, noteDrafts));
 
   document.getElementById('otp-filter-bar')?.addEventListener('click', (e) => {
+    const hasSearch = Boolean((document.getElementById('otp-service-search')?.value || '').trim());
     const sortChip = e.target.closest('[data-otp-sort]');
     if (sortChip) {
       state.otpSortMode = sortChip.dataset.otpSort === 'cheapest' ? 'cheapest' : 'anchor';
-      state.otpServiceRenderLimit = 50;
+      state.otpServiceRenderLimit = 40;
       document.querySelectorAll('#otp-filter-bar [data-otp-sort]').forEach((b) => {
         const active = b.dataset.otpSort === state.otpSortMode;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-pressed', String(active));
+        b.classList.toggle('is-active', active); b.setAttribute('aria-pressed', String(active));
       });
-      return syncServiceAndHistory(true);
+      return syncServiceAndHistory(true, { autoExpandSearch: hasSearch });
     }
     const toggleKey = e.target.closest('#otp-sms-only-toggle') ? 'otpSmsOnly' : e.target.closest('#otp-in-stock-only-toggle') ? 'otpInStockOnly' : '';
     if (toggleKey) {
       const chip = e.target.closest('.otp-filter-chip');
-      state[toggleKey] = !state[toggleKey];
-      state.otpServiceRenderLimit = 50;
-      chip.classList.toggle('is-active', state[toggleKey]);
-      chip.setAttribute('aria-pressed', String(state[toggleKey]));
-      syncServiceAndHistory(true);
+      state[toggleKey] = !state[toggleKey]; state.otpServiceRenderLimit = 40;
+      chip.classList.toggle('is-active', state[toggleKey]); chip.setAttribute('aria-pressed', String(state[toggleKey]));
+      syncServiceAndHistory(true, { autoExpandSearch: hasSearch });
     }
   });
 
   document.getElementById('otp-service-list')?.addEventListener('click', (e) => {
     if (e.target.closest('[data-otp-show-more]')) {
-      state.otpServiceRenderLimit = (Number(state.otpServiceRenderLimit) || 50) + 50;
+      state.otpServiceRenderLimit = (Number(state.otpServiceRenderLimit) || 40) + 40;
       return syncServiceAndHistory(false);
+    }
+    const groupBtn = e.target.closest('[data-otp-group]');
+    if (groupBtn) {
+      const gName = groupBtn.dataset.otpGroup || '';
+      const isOpening = state.expandedOtpGroup !== gName;
+      state.expandedOtpGroup = isOpening ? gName : null; state.selectedOtpProductId = null;
+      return syncServiceAndHistory(isOpening);
     }
     const btn = e.target.closest('[data-otp-product-id]');
     if (!btn) return;
-    state.selectedOtpProductId = btn.dataset.otpProductId;
-    state.otpAllowSelectOos = true;
+    state.selectedOtpProductId = btn.dataset.otpProductId; state.otpAllowSelectOos = true;
     syncServiceAndHistory(false);
   });
 
@@ -201,8 +209,7 @@ export function bindOtpEvents({ state, switchView }) {
   document.getElementById('otp-manual-rerent-toggle')?.addEventListener('click', (e) => {
     const wrap = document.getElementById('otp-manual-rerent-wrap');
     if (!wrap) return;
-    const open = wrap.hidden;
-    wrap.hidden = !open;
+    const open = wrap.hidden; wrap.hidden = !open;
     e.currentTarget.setAttribute('aria-expanded', String(open));
     e.currentTarget.textContent = open ? 'Ẩn nhập tay' : 'Nhập số tay';
     if (open) document.getElementById('otp-rerent-phone')?.focus();
