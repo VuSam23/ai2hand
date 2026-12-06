@@ -71,9 +71,17 @@ export function renderOtpSessionsList(state, noteDrafts = new Map()) {
 
   const q = (document.getElementById('otp-session-search')?.value || '').trim().toLowerCase();
   const now = Date.now();
+  const activeStatuses = new Set(['PAID', 'PROCESSING', 'COMPLETED']);
   const list = (state.orders || [])
     .map((o) => ({ order: o, otp: parseOtpOrderState(o) }))
-    .filter(({ order, otp }) => otp.isOtp && (otp.isPending || now - (Date.parse(order.createdAt) || 0) <= DAY_MS) && (!q || String(otp.phone || '').toLowerCase().includes(q) || String(order.userNote || '').toLowerCase().includes(q)));
+    .filter(({ order, otp }) => {
+      if (!otp.isOtp) return false;
+      const createdMs = Date.parse(order.createdAt);
+      const isRecent = !Number.isFinite(createdMs) || now - createdMs <= DAY_MS;
+      const inWindow = otp.isPending || (isRecent && activeStatuses.has(order.status)) || isRecent;
+      if (!inWindow) return false;
+      return !q || String(otp.phone || '').toLowerCase().includes(q) || String(order.userNote || '').toLowerCase().includes(q);
+    });
 
   wrap.innerHTML = list.length === 0
     ? `<div class="empty-state">${q ? 'Không tìm thấy phiên thuê phù hợp với SĐT hoặc ghi chú này.' : 'Bạn chưa có phiên thuê OTP nào trong 24 giờ qua. Chọn dịch vụ bên trái để bắt đầu!'}</div>`

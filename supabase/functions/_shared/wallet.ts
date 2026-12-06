@@ -125,3 +125,58 @@ export async function adjustWalletBalance(
   const duplicate = rawErr.includes("23505") || rawErr.includes("idx_wallet_tx_unique_ref");
   return { ok: false, duplicate, error: parsedMsg || `Wallet RPC Error (${res.status})` };
 }
+
+export async function refundWalletSafe(
+  supabaseUrl: string,
+  svcHeaders: Record<string, string>,
+  params: { userId: string; amount: number; ref: string; note: string }
+): Promise<{ ok: boolean; balance?: number; error?: string }> {
+  const amt = Math.max(0, Math.round(Number(params.amount) || 0));
+  if (amt <= 0) return { ok: true };
+
+  // 1) Try RPC refund_wallet_balance with unique refund ref
+  try {
+    const rpcRes = await fetch(`${supabaseUrl}/rest/v1/rpc/refund_wallet_balance`, {
+      method: "POST",
+      headers: svcHeaders,
+      body: JSON.stringify({ p_user_id: params.userId, p_amount: amt, p_ref: params.ref, p_note: params.note }),
+    });
+    if (rpcRes.ok) return { ok: true, balance: Number(await rpcRes.json().catch(() => 0)) };
+  } catch { /* fallback below */ }
+
+  // 2) Fallback RPC adjust_wallet_balance
+  const adj = await adjustWalletBalance(supabaseUrl, svcHeaders, {
+    userId: params.userId,
+    delta: amt,
+    type: "refund",
+    ref: params.ref,
+    note: params.note,
+  });
+  if (adj.ok || adj.duplicate) return { ok: true, balance: adj.balance };
+
+  // 3) Last-resort direct service_role update on wallets table
+  try {
+    const wRes = await fetch(`${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(params.userId)}&select=balance&limit=1`, { headers: svcHeaders });
+    const rows = wRes.ok ? await wRes.json().catch(() => []) : [];
+    if (Array.isArray(rows) && rows[0]) {
+      const nextBal = Math.max(0, Math.round(Number(rows[0].balance || 0)) + amt);
+      const upd = await fetch(`${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(params.userId)}`, {
+        method: "PATCH",
+        headers: svcHeaders,
+        body: JSON.stringify({ balance: nextBal, updated_at: new Date().toISOString() }),
+      });
+      if (upd.ok) {
+        await fetch(`${supabaseUrl}/rest/v1/wallet_transactions`, {
+          method: "POST",
+          headers: svcHeaders,
+          body: JSON.stringify({ user_id: params.userId, type: "refund", amount: amt, balance_after: nextBal, reference_id: params.ref, note: params.note }),
+        }).catch(() => {});
+        return { ok: true, balance: nextBal };
+      }
+    }
+  } catch (err) {
+    console.error("[CRITICAL REFUND EXCEPTION]", err);
+  }
+  console.error("[CRITICAL REFUND FAILURE]", JSON.stringify({ userId: params.userId, amt, ref: params.ref, adjError: adj.error }));
+  return { ok: false, error: adj.error || "Không thể hoàn tiền ví tự động." };
+}

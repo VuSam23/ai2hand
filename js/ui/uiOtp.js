@@ -8,7 +8,7 @@ import { getCheapestVariant } from './uiStoreVariants.js';
 import { syncWalletUi } from './uiWallet.js';
 import { formatVnd, showToast, copyText } from './uiCommon.js';
 import { openConfirmDialog } from './uiDialog.js';
-import { syncOtpPageWatchers, stopOtpPageWatchers } from './uiOtpWatchers.js';
+import { syncOtpPageWatchers, stopOtpPageWatchers, startOtpAutoPolling } from './uiOtpWatchers.js';
 export { stopOtpPageWatchers };
 import { getOtpProducts, getSelectedOtpProduct, renderOtpServiceList, renderOtpSessionsList, buildRentedPhoneDirectory, findMatchingHistoryService, renderRentedDirectory, invalidateOtpSortCache } from './uiOtpRender.js';
 
@@ -70,13 +70,17 @@ export function bindOtpEvents({ state, switchView }) {
       const res = await rentOtpViaWallet({ productId: prod.id, network: state.selectedOtpNetwork || '', reRentPhone, userNote });
       if (typeof res.balance === 'number') state.walletBalance = res.balance;
       syncWalletUi(state);
-      state.orders = [res.order, ...(state.orders || [])];
-      const phoneInput = document.getElementById('otp-rerent-phone');
-      if (reRentPhone && phoneInput) phoneInput.value = '';
+      const ordObj = res.order || { orderCode: `OTP${Date.now()}`, productId: prod.id, productName: prod.name, status: 'PAID', createdAt: new Date().toISOString(), providerOrderId: res.phone || 'pending', credentials: res.phone ? [`SĐT: ${res.phone} (Đang chờ mã OTP...)`] : [], rawProviderResponse: { data: { phone: res.phone || '' } }, userNote };
+      state.orders = [ordObj, ...(state.orders || []).filter((o) => o.orderCode !== ordObj.orderCode)];
+      const sessSearch = document.getElementById('otp-session-search');
+      if (sessSearch) sessSearch.value = '';
+      if (reRentPhone && document.getElementById('otp-rerent-phone')) document.getElementById('otp-rerent-phone').value = '';
       if (noteOverride === null && noteInput) noteInput.value = '';
-      renderOtpView(state);
+      renderOtpSessionsList(state, noteDrafts);
+      startOtpAutoPolling(state, () => renderOtpView(state));
+      syncServiceAndHistory(false);
       synced = true;
-      showToast(reRentPhone ? 'Thuê lại số thành công! Đang chờ mã OTP...' : 'Thuê số thành công! Đang chờ mã OTP...', 'success');
+      showToast(res.warning || (reRentPhone ? 'Thuê lại số thành công! Đang chờ mã OTP...' : 'Thuê số thành công! Đang chờ mã OTP...'), res.warning ? 'info' : 'success');
     } catch (err) {
       if (typeof err?.balance === 'number') { state.walletBalance = err.balance; syncWalletUi(state); }
       const errMsg = String(err?.message || '');
@@ -115,11 +119,7 @@ export function bindOtpEvents({ state, switchView }) {
     const ord = (state.orders || []).find((o) => o.orderCode === orderCode);
     const inheritedNote = String(ord?.userNote || '').trim();
     const price = getCheapestVariant(targetProd).price || targetProd.price || 0;
-    const ok = await openConfirmDialog({
-      title: 'Xác nhận thuê lại số cũ',
-      message: `Thuê lại số ${phone} cho dịch vụ ${targetProd.name} với giá ${formatVnd(price)} (trừ ví)${inheritedNote ? ` • Ghi chú: "${inheritedNote}"` : ''}?`,
-      confirmLabel: `Thuê lại (${formatVnd(price)})`,
-    });
+    const ok = await openConfirmDialog({ title: 'Xác nhận thuê lại số cũ', message: `Thuê lại số ${phone} cho dịch vụ ${targetProd.name} với giá ${formatVnd(price)} (trừ ví)${inheritedNote ? ` • Ghi chú: "${inheritedNote}"` : ''}?`, confirmLabel: `Thuê lại (${formatVnd(price)})` });
     if (ok) executeOtpRent(targetProd, phone, inheritedNote);
   };
 

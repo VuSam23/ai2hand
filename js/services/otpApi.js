@@ -69,15 +69,17 @@ export async function rentOtpViaWallet({ productId, network = '', prefix = '', r
       }),
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || body?.ok === false || !body?.data) {
+    const orderPayload = body?.order || body?.data;
+    if (body?.orderInsertFailed && orderPayload) {
+      return { order: normalizeOrder(orderPayload), phone: body.phone || '', balance: body.balance, warning: body.error || body.message || '' };
+    }
+    if (!res.ok || body?.ok === false || !orderPayload) {
       const err = new Error(body?.message || body?.error || `Thuê số OTP thất bại (${res.status}).`);
-      err.balance = body?.balance;
-      err.refunded = Boolean(body?.refunded);
-      err.outOfStock = Boolean(body?.outOfStock);
-      err.outOfStockUntil = body?.outOfStockUntil || null;
+      err.balance = body?.balance; err.refunded = Boolean(body?.refunded);
+      err.outOfStock = Boolean(body?.outOfStock); err.outOfStockUntil = body?.outOfStockUntil || null;
       throw err;
     }
-    return { order: normalizeOrder(body.data), balance: body.balance };
+    return { order: normalizeOrder(orderPayload), phone: body?.phone || '', balance: body.balance };
   } finally {
     clearTimeout(timer);
   }
@@ -144,24 +146,23 @@ export function applyOtpResultToOrder(order, res) {
 }
 
 export function parseOtpOrderState(order) {
-  if (!order?.providerOrderId) return { isOtp: false };
-  const rawData = order.rawProviderResponse?.data || {};
-  const credJoined = (order.credentials || []).join(' ');
+  const rawData = (order?.rawProviderResponse?.data && typeof order.rawProviderResponse.data === 'object')
+    ? order.rawProviderResponse.data
+    : (order?.rawProviderResponse || {});
+  const credJoined = (order?.credentials || []).join(' ');
   const phoneMatch = credJoined.match(/SĐT:\s*([^\s|(]+)/i);
   const otpMatch = credJoined.match(/Mã OTP:\s*([^\s|]+)/i);
   const smsMatch = credJoined.match(/Nội dung:\s*(.+)$/i);
 
-  const phone = String(rawData.phone || phoneMatch?.[1] || '').trim();
+  const phone = String(rawData.phone || rawData.phone_number || rawData.number || rawData.sdt || rawData.mobile || phoneMatch?.[1] || '').trim();
+  if (!order?.providerOrderId && !phone && !/SĐT:/i.test(credJoined)) return { isOtp: false };
   const otp = String(rawData.otp || otpMatch?.[1] || '').trim();
   const smsContent = String(rawData.smsContent || smsMatch?.[1] || '').trim();
   const expireMs = parseOtpExpirationMs(rawData.expiration, order.createdAt);
 
   const rawStatus = String(rawData.status || '').toLowerCase();
   const isCancelled = order.status === 'CANCELLED' || rawStatus === 'cancelled' || /Đã hủy số/i.test(credJoined);
-  const isExpired =
-    !isCancelled &&
-    !otp &&
-    (rawStatus === 'expired' || /Hết hạn nhận OTP/i.test(credJoined) || (expireMs > 0 && Date.now() >= expireMs));
+  const isExpired = !isCancelled && !otp && (rawStatus === 'expired' || /Hết hạn nhận OTP/i.test(credJoined) || (expireMs > 0 && Date.now() >= expireMs));
   const isPending = !isCancelled && !isExpired && !otp && (order.status === 'PAID' || order.status === 'PROCESSING');
 
   return { isOtp: true, phone, otp, smsContent, expireMs, isCancelled, isExpired, isPending };

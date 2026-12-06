@@ -188,6 +188,7 @@ export const hupsmsAdapter: ProviderAdapter = {
       if (res.ok && bodyObj.success !== false && (phoneVal || orderIdVal)) {
         return {
           success: true,
+          phone: phoneVal || undefined,
           providerOrderId: orderIdVal || undefined,
           credential: `SĐT: ${phoneVal || "Đang cấp"} (Đang chờ mã OTP...)`,
           rawResponse: res.json ?? rawResponse,

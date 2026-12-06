@@ -3,6 +3,7 @@ import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
 import { getProviderAdapter } from "../_shared/providers/registry.ts";
 import {
   adjustWalletBalance,
+  refundWalletSafe,
   formatVnd,
   safeErrorMessage,
   sanitizeTelegramText,
@@ -138,7 +139,7 @@ serve(async (req) => {
       userId: user.id,
       delta: -unitPrice,
       type: "purchase",
-      ref: orderCode,
+      ref: `rent:${orderCode}`,
       note: `${reRentDigits ? "Thuê lại OTP" : "Thuê OTP"}: ${String(product.name || productId)}`,
     });
     if (!deduct.ok) {
@@ -152,7 +153,8 @@ serve(async (req) => {
       ...(reRentDigits ? { reRentPhone: reRentDigits } : {}),
     });
     if (buyRes.success) {
-      const orderBody = {
+      const phone = String(buyRes.phone || "").trim();
+      const orderBody: Record<string, unknown> = {
         order_code: orderCode,
         user_id: user.id,
         product_id: product.id,
@@ -167,36 +169,52 @@ serve(async (req) => {
         order_type: "product",
         status: "paid",
         provider_order_id: buyRes.providerOrderId ?? null,
-        delivered_credential: buyRes.credential ?? "",
+        delivered_credential: buyRes.credential ?? (phone ? `SĐT: ${phone} (Đang chờ mã OTP...)` : ""),
         raw_provider_response: buyRes.rawResponse ?? null,
         ...(userNote ? { user_note: userNote } : {}),
       };
-      const insRes = await fetch(`${SUPABASE_URL}/rest/v1/orders`, {
-        method: "POST",
-        headers: { ...svcHeaders, Prefer: "return=representation" },
-        body: JSON.stringify(orderBody),
-      });
+      const tryInsert = (payload: Record<string, unknown>) =>
+        fetch(`${SUPABASE_URL}/rest/v1/orders`, { method: "POST", headers: { ...svcHeaders, Prefer: "return=representation" }, body: JSON.stringify(payload) });
+
+      let insRes = await tryInsert(orderBody);
       if (!insRes.ok) {
-        console.error("[rent-otp-wallet insert error]", await insRes.text().catch(() => ""));
-        return jsonRes({ ok: false, error: "Không thể lưu đơn hàng OTP, vui lòng liên hệ Admin đối soát." }, 500);
+        const firstErr = await insRes.text().catch(() => "");
+        console.error("[rent-otp-wallet insert error 1]", firstErr);
+        const fallbackBody = { ...orderBody };
+        if (/user_note/i.test(firstErr)) delete fallbackBody.user_note;
+        insRes = await tryInsert(fallbackBody);
       }
-      const created = await insRes.json();
-      return jsonRes({
-        ok: true,
-        data: Array.isArray(created) && created[0] ? created[0] : orderBody,
-        balance: deduct.balance,
-      });
+      if (!insRes.ok) {
+        const secondErr = await insRes.text().catch(() => "");
+        console.error("[CRITICAL rent-otp-wallet insert failed after retry]", secondErr);
+        await sendTelegramAlert(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, `[LỖI LƯU ĐƠN OTP]\nMã: #${orderCode}\nSĐT: ${phone}\nProvider ID: ${buyRes.providerOrderId ?? "—"}`);
+        return jsonRes({
+          ok: true,
+          orderInsertFailed: true,
+          order: { ...orderBody, created_at: new Date().toISOString() },
+          data: { ...orderBody, created_at: new Date().toISOString() },
+          phone,
+          providerOrderId: buyRes.providerOrderId ?? null,
+          balance: deduct.balance,
+          warning: `Đã cấp SĐT ${phone || orderCode} nhưng lưu DB chậm, hệ thống vẫn hiển thị phiên này.`,
+        });
+      }
+      const created = await insRes.json().catch(() => []);
+      const finalOrder = Array.isArray(created) && created[0] ? created[0] : { ...orderBody, created_at: new Date().toISOString() };
+      return jsonRes({ ok: true, order: finalOrder, data: finalOrder, phone, balance: deduct.balance });
     }
 
     if (!buyRes.ambiguousError) {
       console.error("[rent-otp-wallet] HupSMS raw response:", JSON.stringify({ productId: product.id, serviceId: cfg.serviceId, network, rawResponse: buyRes.rawResponse, error: buyRes.error }));
-      const refund = await adjustWalletBalance(SUPABASE_URL, svcHeaders, {
+      const refund = await refundWalletSafe(SUPABASE_URL, svcHeaders, {
         userId: user.id,
-        delta: unitPrice,
-        type: "refund",
-        ref: orderCode,
+        amount: unitPrice,
+        ref: `refund:${orderCode}`,
         note: `Hoàn tiền thuê OTP lỗi (#${orderCode})`,
       });
+      if (!refund.ok) {
+        await sendTelegramAlert(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, `[KHẨN CẤP - LỖI HOÀN TIỀN VÍ]\nMã: #${orderCode}\nUser: ${sanitizeTelegramText(user.email, 120)}\nSố tiền: ${formatVnd(unitPrice)}`);
+      }
       const dealerErr = isDealerBalanceOrAuthText(buyRes.error) || isDealerBalanceOrAuthText(JSON.stringify(buyRes.rawResponse ?? ""));
       const isOos = !reRentDigits && !dealerErr && Boolean(buyRes.outOfStock || isOutOfStockErrorText(buyRes.error));
       const outOfStockUntil = isOos ? await markProductOutOfStock(svcHeaders, String(product.id)) : undefined;

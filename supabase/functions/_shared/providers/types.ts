@@ -38,6 +38,7 @@ export interface PurchaseParams {
 
 export interface PurchaseResult {
   success: boolean;
+  phone?: string;
   credential?: string;
   providerOrderId?: string;
   rawResponse: unknown;

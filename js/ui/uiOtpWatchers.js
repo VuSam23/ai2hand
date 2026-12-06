@@ -58,3 +58,7 @@ export function syncOtpPageWatchers(state, onRefresh) {
   }
 }
 
+export function startOtpAutoPolling(state, onRefresh) {
+  return syncOtpPageWatchers(state, onRefresh);
+}
+
