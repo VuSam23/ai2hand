@@ -18,7 +18,7 @@ async function getValidAccessToken() {
   return session.accessToken;
 }
 
-export async function callOtpAction(orderId, action) {
+export async function callOtpAction(orderId, action, extra = {}) {
   if (!isSupabaseConfigured()) throw new Error('Chưa cấu hình Supabase.');
   const token = await getValidAccessToken();
   const controller = new AbortController();
@@ -32,7 +32,7 @@ export async function callOtpAction(orderId, action) {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ orderId, action }),
+      body: JSON.stringify({ orderCode: orderId, orderId, action, ...extra }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body?.ok === false) {
@@ -87,33 +87,12 @@ export async function rentOtpViaWallet({ productId, network = '', prefix = '', r
 
 export const rentOtpWithWallet = rentOtpViaWallet;
 
-export async function updateOrderNote(orderId, note) {
-  if (!isSupabaseConfigured()) throw new Error('Chưa cấu hình Supabase.');
-  const cleanId = String(orderId || '').trim();
-  if (!cleanId) throw new Error('Thiếu mã đơn hàng.');
+export async function updateOrderNote(orderCode, note) {
+  const cleanCode = String(orderCode || '').trim();
+  if (!cleanCode) throw new Error('Thiếu mã đơn hàng.');
   const cleanNote = String(note || '').trim().slice(0, 200);
-  const token = await getValidAccessToken();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
-  try {
-    const res = await fetch(`${SUPABASE_CONFIG.restUrl.replace(/\/$/, '')}/rpc/update_order_note`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        apikey: SUPABASE_CONFIG.publishableKey.trim(),
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ p_order_id: cleanId, p_note: cleanNote }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(body?.message || body?.error || `Không thể lưu ghi chú (${res.status}).`);
-    }
-    return typeof body === 'string' ? body : cleanNote;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await callOtpAction(cleanCode, 'update_note', { note: cleanNote });
+  return String(res?.user_note ?? res?.userNote ?? cleanNote).trim();
 }
 
 export function isOtpProduct(product) {

@@ -138,10 +138,11 @@ export function bindOtpEvents({ state, switchView }) {
     const saveBtn = [...document.querySelectorAll('[data-otp-action="save-note"]')].find((b) => b.dataset.orderCode === orderCode);
     if (saveBtn) saveBtn.disabled = true;
     try {
-      ord.userNote = await updateOrderNote(orderCode, draft);
+      const savedNote = await updateOrderNote(orderCode, draft);
+      ord.userNote = ord.user_note = savedNote;
       noteDrafts.delete(orderCode);
       renderOtpView(state);
-      showToast(ord.userNote ? 'Đã lưu ghi chú!' : 'Đã xóa ghi chú.', 'success');
+      showToast(savedNote ? 'Đã lưu ghi chú!' : 'Đã xóa ghi chú.', 'success');
     } catch (err) {
       showToast(err.message || 'Không thể lưu ghi chú.', 'error');
       if (saveBtn) saveBtn.disabled = false;

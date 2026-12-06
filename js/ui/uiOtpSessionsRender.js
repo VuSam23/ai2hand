@@ -31,8 +31,9 @@ function renderSessionCard(order, otp, noteDrafts) {
     : otp.isCancelled ? '<span class="otp-status-pill is-cancelled">Đã hủy / Hoàn tiền</span>'
     : '<span class="otp-status-pill is-expired">Hết hạn</span>';
 
+  const noteVal = String(order.userNote ?? order.user_note ?? '').trim();
   const noteBtn = noteDrafts.has(order.orderCode) ? ''
-    : `<button type="button" class="otp-note-inline-btn" data-otp-action="edit-note" data-order-code="${codeAttr}" title="${order.userNote ? escapeHtml(order.userNote) : 'Thêm ghi chú'}">✏️ ${order.userNote ? escapeHtml(order.userNote) : 'Ghi chú'}</button>`;
+    : `<button type="button" class="otp-note-inline-btn" data-otp-action="edit-note" data-order-code="${codeAttr}" title="${noteVal ? escapeHtml(noteVal) : 'Thêm ghi chú'}">✏️ ${noteVal ? escapeHtml(noteVal) : 'Ghi chú'}</button>`;
 
   const canReRent = Boolean(otp.phone && (otp.otp || otp.isExpired || otp.isCancelled));
   const midLeft = `<span class="otp-mid-phone"><strong class="otp-phone-big">${escapeHtml(otp.phone || 'Đang cấp...')}</strong>${otp.phone ? `<button type="button" class="copy-btn otp-mini-btn" data-copy-raw="${escapeHtml(otp.phone)}" title="Sao chép SĐT">Copy</button>` : ''}${canReRent ? `<button type="button" class="copy-btn otp-mini-btn otp-rerent-inline-btn" data-otp-action="rerent" data-order-code="${codeAttr}" data-product-id="${escapeHtml(order.productId || '')}" data-phone="${escapeHtml(otp.phone)}">Thuê lại</button>` : ''}</span>`;

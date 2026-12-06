@@ -37,12 +37,35 @@ serve(async (req) => {
 
     const orderCode = typeof body.orderId === "string" || typeof body.orderCode === "string"
       ? String(body.orderId || body.orderCode || "").trim().slice(0, 64) : "";
-    if (!orderCode || (action !== "check" && action !== "cancel")) {
-      return jsonRes({ ok: false, error: "Thiếu orderCode hoặc action không hợp lệ ('check' | 'cancel' | 'sweep_expired')." }, 400);
+    const isNoteAction = action === "update_note" || action === "note";
+    if (!orderCode || (action !== "check" && action !== "cancel" && !isNoteAction)) {
+      return jsonRes({ ok: false, error: "Thiếu orderCode hoặc action không hợp lệ ('check' | 'cancel' | 'update_note' | 'sweep_expired')." }, 400);
     }
 
     const encCode = encodeURIComponent(orderCode);
     const encUser = encodeURIComponent(user.id);
+    if (isNoteAction) {
+      const cleanNote = String(body.note ?? body.userNote ?? "").trim().slice(0, 200);
+      const patchRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}&select=order_code,user_note`,
+        {
+          method: "PATCH",
+          headers: { ...svcHeaders, Prefer: "return=representation" },
+          body: JSON.stringify({ user_note: cleanNote || null }),
+        }
+      );
+      if (!patchRes.ok) {
+        const errTxt = await patchRes.text().catch(() => "");
+        return jsonRes({ ok: false, error: errTxt || "Không thể lưu ghi chú đơn hàng." }, 400);
+      }
+      const updated = await patchRes.json().catch(() => []);
+      if (!Array.isArray(updated) || updated.length === 0) {
+        return jsonRes({ ok: false, error: "Không tìm thấy đơn hàng thuộc tài khoản của bạn." }, 404);
+      }
+      const saved = String(updated[0]?.user_note ?? "").trim();
+      return jsonRes({ ok: true, order_code: updated[0].order_code, user_note: saved, userNote: saved });
+    }
+
     const orderRes = await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}&select=*&limit=1`, { headers: svcHeaders });
     if (!orderRes.ok) return jsonRes({ ok: false, error: "Không thể truy vấn đơn hàng." }, 400);
     const rows = await orderRes.json().catch(() => []);
