@@ -12,6 +12,7 @@ import {
   calcExpiresAt,
   isTokenExpiringSoon,
   refreshAccessToken,
+  hasUserAuthSession,
 } from './authRefresh.js';
 import {
   adminListOrders,
@@ -39,8 +40,8 @@ export function getAdminSession() {
   return readSession();
 }
 
-export function isUserLoggedIn() {
-  return Boolean(getAdminSession()?.email);
+export function isUserLoggedIn(state = null) {
+  return hasUserAuthSession(state);
 }
 
 export function isAdminLoggedIn() {

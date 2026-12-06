@@ -1,7 +1,7 @@
 /**
  * js/ui/uiOtp.js — Trang Thuê SIM Nhận Mã OTP (#view-otp)
  */
-import { isUserLoggedIn } from '../services/adminApi.js';
+import { hasUserAuthSession } from '../services/authRefresh.js';
 import { lookupOrders } from '../services/supabaseApi.js';
 import { callOtpAction, rentOtpViaWallet, updateOrderNote, fetchOtpServicePopularity, applyOtpResultToOrder, isOtpOutOfStock } from '../services/otpApi.js';
 import { normalizeAppGroupName } from '../services/otpGrouping.js';
@@ -28,7 +28,7 @@ export function renderOtpView(state) {
     hasLoadedPopularity = true;
     fetchOtpServicePopularity().then((map) => { state.otpPopularity = map; if (state.activeView === 'otp') renderOtpServiceList(state, getOtpProducts(state)); });
   }
-  if (isUserLoggedIn() && !hasLoadedOtpOrders) {
+  if (hasUserAuthSession(state) && !hasLoadedOtpOrders) {
     hasLoadedOtpOrders = true;
     lookupOrders().then((remote) => {
       if (!Array.isArray(remote) || remote.length === 0) return;
@@ -51,7 +51,7 @@ export function bindOtpEvents({ state, switchView }) {
   };
 
   const executeOtpRent = async (prod, reRentPhone = '', noteOverride = null) => {
-    if (!isUserLoggedIn()) {
+    if (!hasUserAuthSession(state)) {
       showToast('Vui lòng đăng nhập để thuê số OTP.', 'info');
       return switchView('admin-login');
     }
@@ -281,9 +281,9 @@ export function bindOtpEvents({ state, switchView }) {
     try {
       const res = await callOtpAction(code, action);
       applyOtpResultToOrder(ord, res);
-      if (typeof res.balance === 'number') { state.walletBalance = res.balance; syncWalletUi(state); }
+      if (res.balance !== undefined && Number.isFinite(Number(res.balance))) { state.walletBalance = Number(res.balance); syncWalletUi(state); }
       renderOtpView(state);
-      if (action === 'cancel') showToast('Đã hủy số & hoàn tiền vào ví thành công.', 'success');
+      if (action === 'cancel' || res.autoRefunded) showToast(res.message || 'Đã hủy số & hoàn tiền vào ví thành công.', 'success');
       else if (res.status === 'success' && res.otp) showToast(`Mã OTP: ${res.otp}`, 'success');
       else if (res.status === 'expired') showToast('Số thuê OTP đã hết hạn.', 'info');
       else showToast('Chưa có tin nhắn OTP, đang tiếp tục chờ...', 'info');

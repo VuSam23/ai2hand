@@ -1,7 +1,7 @@
 /**
  * js/ui/uiOtpSessionsRender.js — Render danh sách phiên thuê số & ô ghi chú OTP
  */
-import { isUserLoggedIn } from '../services/adminApi.js';
+import { hasUserAuthSession } from '../services/authRefresh.js';
 import { parseOtpOrderState } from '../services/otpApi.js';
 import { escapeHtml, formatDateTime } from './uiCommon.js';
 
@@ -44,11 +44,13 @@ function renderSessionCard(order, otp, noteDrafts) {
     : `<div class="otp-code-box"><div class="acc-order-sub">${otp.isCancelled ? 'Phiên thuê số đã hủy.' : otp.isExpired ? 'Đã hết thời gian chờ tin nhắn OTP.' : 'Đang chờ SMS đổ về (tự kiểm tra mỗi 5s)...'}</div></div>`;
 
   const countdownHtml = otp.isPending && otp.expireMs > 0
-    ? `<span class="acc-order-sub">Còn lại: <strong class="otp-page-countdown" data-otp-expire="${otp.expireMs}">--:--</strong></span>`
+    ? `<span class="acc-order-sub">Còn <strong class="otp-page-countdown" data-otp-expire="${otp.expireMs}">--:--</strong> • Tự động hoàn tiền nếu không có mã</span>`
+    : otp.needsRefundCheck && otp.isExpired
+    ? `<span class="acc-order-sub">Đã hết 15 phút • Đang đối soát hoàn tiền ví...</span>`
     : `<span class="acc-order-sub">#${escapeHtml(order.orderCode)} • ${escapeHtml(formatDateTime(order.createdAt))}</span>`;
 
-  const actionBtns = otp.isPending
-    ? `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;"><button type="button" class="btn btn-primary" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">Lấy mã OTP</button><button type="button" class="btn btn-ghost text-error" data-otp-action="cancel" data-order-code="${escapeHtml(order.orderCode)}">Hủy số</button></div>`
+  const actionBtns = otp.needsRefundCheck
+    ? `<div style="display:flex;gap:0.45rem;flex-wrap:wrap;"><button type="button" class="btn btn-primary" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">${otp.isExpired ? 'Hoàn tiền ngay' : 'Lấy mã OTP'}</button><button type="button" class="btn btn-ghost text-error" data-otp-action="cancel" data-order-code="${escapeHtml(order.orderCode)}">Hủy số</button></div>`
     : !otp.otp && !otp.isCancelled ? `<button type="button" class="btn btn-ghost" data-otp-action="check" data-order-code="${escapeHtml(order.orderCode)}">Kiểm tra lại</button>` : '';
 
   return `<article class="otp-session-card"><div class="otp-session-top"><strong>${escapeHtml(order.productName)}</strong>${statusPill}</div>${phoneRow}${renderNoteSlotHtml(order, noteDrafts)}${otpBox}<div class="otp-session-actions">${countdownHtml}${actionBtns}</div></article>`;
@@ -57,7 +59,7 @@ function renderSessionCard(order, otp, noteDrafts) {
 export function renderOtpSessionsList(state, noteDrafts = new Map()) {
   const wrap = document.getElementById('otp-sessions-list');
   if (!wrap) return;
-  if (!isUserLoggedIn()) {
+  if (!hasUserAuthSession(state)) {
     wrap.innerHTML = `<div class="empty-state"><p>Đăng nhập tài khoản để thuê số và xem mã OTP trực tiếp tại đây.</p><button type="button" class="btn btn-primary" data-tab="admin-login">Đăng nhập ngay</button></div>`;
     return;
   }

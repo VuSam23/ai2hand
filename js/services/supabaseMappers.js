@@ -157,6 +157,7 @@ export function normalizeOrder(row) {
   const dynamicQrUrl = buildPayosQrImgUrl(qrCode);
 
   return {
+    id: row.id || orderCode,
     orderCode,
     payosOrderCode: row.payos_order_code || null,
     productId: row.product_id || row.productId,

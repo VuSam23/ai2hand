@@ -83,3 +83,14 @@ export function refreshAccessToken() {
   }
   return refreshPromise;
 }
+
+export function hasUserAuthSession(state = null) {
+  try {
+    if (state?.user?.id || state?.currentUser?.id || state?.userProfile?.id) return true;
+    const sess = readSession();
+    if (sess?.email || sess?.userId || sess?.accessToken) return true;
+    return Boolean(localStorage.getItem('sb-sfzsidgkqrilripijvft-auth-token'));
+  } catch {
+    return Boolean(state?.user?.id || state?.currentUser?.id || readSession()?.email);
+  }
+}

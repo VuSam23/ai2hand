@@ -227,13 +227,19 @@ export const hupsmsAdapter: ProviderAdapter = {
       }
       const data = res.json.data as Record<string, unknown>;
       const rawStatus = String(data.status || "pending").toLowerCase();
-      const status = rawStatus === "success" || rawStatus === "cancelled" || rawStatus === "expired" ? rawStatus : "pending";
+      const status = rawStatus === "success" ? "success"
+        : rawStatus === "cancelled" || rawStatus === "canceled" || rawStatus === "refunded" ? "cancelled"
+        : rawStatus === "expired" || rawStatus === "timeout" ? "expired"
+        : "pending";
+      const otpVal = data.otp ?? data.code ?? null;
+      const smsVal = data.smsContent ?? data.sms ?? data.message ?? data.content ?? null;
+      const phoneVal = data.phone ?? data.phone_number ?? data.number ?? data.sdt;
       return {
         ok: true,
         status,
-        phone: data.phone ? String(data.phone) : undefined,
-        otp: data.otp ? String(data.otp) : null,
-        smsContent: data.smsContent ? String(data.smsContent) : null,
+        phone: phoneVal ? String(phoneVal) : undefined,
+        otp: otpVal ? String(otpVal) : null,
+        smsContent: smsVal ? String(smsVal) : null,
         expiration: (data.expiration as number | string | null) ?? null,
         rawResponse: res.json,
       };

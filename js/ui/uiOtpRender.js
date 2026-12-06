@@ -1,7 +1,7 @@
 /**
  * js/ui/uiOtpRender.js — Render danh sách dịch vụ OTP, danh bạ số đã thuê & phiên thuê số
  */
-import { isUserLoggedIn } from '../services/adminApi.js';
+import { hasUserAuthSession } from '../services/authRefresh.js';
 import { isOtpProduct, isOtpOutOfStock, parseOtpOrderState, getCachedOtpPopularity, sortOtpProductsByPopularity } from '../services/otpApi.js';
 import { normalizeAppGroupName, getTopPopularGroupKeys, groupOtpProducts } from '../services/otpGrouping.js';
 import { getCheapestVariant } from './uiStoreVariants.js';
@@ -125,7 +125,7 @@ export function renderRentedDirectory(state, activeService = 'all') {
   const tabsEl = document.getElementById('otp-history-service-tabs');
   const listEl = document.getElementById('otp-rented-numbers-list');
   if (!tabsEl || !listEl) return 'all';
-  if (!isUserLoggedIn()) {
+  if (!hasUserAuthSession(state)) {
     tabsEl.innerHTML = '';
     listEl.innerHTML = '<div class="empty-state" style="padding:1rem;">Đăng nhập để xem danh bạ số đã thuê theo từng dịch vụ.</div>';
     return 'all';

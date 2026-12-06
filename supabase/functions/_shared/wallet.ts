@@ -154,13 +154,13 @@ export async function refundWalletSafe(
   });
   if (adj.ok || adj.duplicate) return { ok: true, balance: adj.balance };
 
-  // 3) Last-resort direct service_role update on wallets table
+  // 3) Last-resort direct service_role update on user_wallets table
   try {
-    const wRes = await fetch(`${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(params.userId)}&select=balance&limit=1`, { headers: svcHeaders });
+    const wRes = await fetch(`${supabaseUrl}/rest/v1/user_wallets?user_id=eq.${encodeURIComponent(params.userId)}&select=balance&limit=1`, { headers: svcHeaders });
     const rows = wRes.ok ? await wRes.json().catch(() => []) : [];
     if (Array.isArray(rows) && rows[0]) {
       const nextBal = Math.max(0, Math.round(Number(rows[0].balance || 0)) + amt);
-      const upd = await fetch(`${supabaseUrl}/rest/v1/wallets?user_id=eq.${encodeURIComponent(params.userId)}`, {
+      const upd = await fetch(`${supabaseUrl}/rest/v1/user_wallets?user_id=eq.${encodeURIComponent(params.userId)}`, {
         method: "PATCH",
         headers: svcHeaders,
         body: JSON.stringify({ balance: nextBal, updated_at: new Date().toISOString() }),

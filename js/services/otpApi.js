@@ -155,17 +155,25 @@ export function parseOtpOrderState(order) {
   const smsMatch = credJoined.match(/Nội dung:\s*(.+)$/i);
 
   const phone = String(rawData.phone || rawData.phone_number || rawData.number || rawData.sdt || rawData.mobile || phoneMatch?.[1] || '').trim();
-  if (!order?.providerOrderId && !phone && !/SĐT:/i.test(credJoined)) return { isOtp: false };
-  const otp = String(rawData.otp || otpMatch?.[1] || '').trim();
-  const smsContent = String(rawData.smsContent || smsMatch?.[1] || '').trim();
-  const expireMs = parseOtpExpirationMs(rawData.expiration, order.createdAt);
+  const isOtpOrd = Boolean(
+    order?.providerOrderId || String(order?.duration || '').toUpperCase() === 'OTP'
+    || String(order?.orderCode || order?.order_code || '').toUpperCase().startsWith('OTP')
+    || String(order?.orderType || order?.order_type || '').toLowerCase() === 'otp'
+    || phone || /SĐT:/i.test(credJoined)
+  );
+  if (!isOtpOrd) return { isOtp: false };
+  const otp = String(rawData.otp || rawData.code || otpMatch?.[1] || '').trim();
+  const smsContent = String(rawData.smsContent || rawData.sms || rawData.message || rawData.content || smsMatch?.[1] || '').trim();
+  const createdMs = Date.parse(order.createdAt || '');
+  const expireMs = parseOtpExpirationMs(rawData.expiration, order.createdAt) || ((Number.isFinite(createdMs) ? createdMs : Date.now()) + 15 * 60 * 1000);
 
   const rawStatus = String(rawData.status || '').toLowerCase();
-  const isCancelled = order.status === 'CANCELLED' || rawStatus === 'cancelled' || /Đã hủy số/i.test(credJoined);
+  const isCancelled = order.status === 'CANCELLED' || rawStatus === 'cancelled' || /Đã hủy số|Quá hạn nhận OTP/i.test(credJoined);
   const isExpired = !isCancelled && !otp && (rawStatus === 'expired' || /Hết hạn nhận OTP/i.test(credJoined) || (expireMs > 0 && Date.now() >= expireMs));
-  const isPending = !isCancelled && !isExpired && !otp && (order.status === 'PAID' || order.status === 'PROCESSING');
+  const needsRefundCheck = !isCancelled && !otp && (order.status === 'PAID' || order.status === 'PROCESSING');
+  const isPending = !isExpired && needsRefundCheck;
 
-  return { isOtp: true, phone, otp, smsContent, expireMs, isCancelled, isExpired, isPending };
+  return { isOtp: true, phone, otp, smsContent, expireMs, isCancelled, isExpired, isPending, needsRefundCheck };
 }
 
 export const POPULAR_OTP_KEYWORDS = [
@@ -189,30 +197,17 @@ export async function fetchOtpServicePopularity(forceRefresh = false) {
     const timer = setTimeout(() => controller.abort(), 6000);
     try {
       const res = await fetch(`${SUPABASE_CONFIG.restUrl.replace(/\/$/, '')}/rpc/get_otp_service_popularity`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          apikey: SUPABASE_CONFIG.publishableKey.trim(),
-          'Content-Type': 'application/json',
-        },
-        body: '{}',
+        method: 'POST', signal: controller.signal,
+        headers: { apikey: SUPABASE_CONFIG.publishableKey.trim(), 'Content-Type': 'application/json' }, body: '{}',
       });
       if (!res.ok) return {};
       const rows = await res.json().catch(() => []);
       if (!Array.isArray(rows)) return {};
       const map = {};
-      rows.forEach((r) => {
-        const pid = String(r?.product_id || '').trim();
-        if (pid) map[pid] = Math.max(0, Number(r?.rent_count) || 0);
-      });
+      rows.forEach((r) => { const pid = String(r?.product_id || '').trim(); if (pid) map[pid] = Math.max(0, Number(r?.rent_count) || 0); });
       cachedPopularityMap = map;
       return map;
-    } catch {
-      return {};
-    } finally {
-      clearTimeout(timer);
-      popularityPromise = null;
-    }
+    } catch { return {}; } finally { clearTimeout(timer); popularityPromise = null; }
   })();
   return popularityPromise;
 }
