@@ -18,10 +18,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tokens.css?v=20261207i" />
-  <link rel="stylesheet" href="./css/components.css?v=20261207i" />
-  <link rel="stylesheet" href="./css/style.css?v=20261207i" />
-  <link rel="stylesheet" href="./css/mobile.css?v=20261207i" />
+  <link rel="stylesheet" href="./css/tokens.css?v=20261207j" />
+  <link rel="stylesheet" href="./css/components.css?v=20261207j" />
+  <link rel="stylesheet" href="./css/style.css?v=20261207j" />
+  <link rel="stylesheet" href="./css/mobile.css?v=20261207j" />
 </head>
 <body>
   <!-- SVG Sprite nhẹ -->
@@ -581,7 +581,10 @@
           </div>
           <div id="otp-service-list" class="otp-service-list" role="listbox" aria-label="Danh sách dịch vụ OTP"></div>
           <div class="form-group otp-network-group">
-            <label>Chọn nhà mạng</label>
+            <div class="otp-network-head">
+              <label>Chọn nhà mạng</label>
+              <span id="otp-selected-inline" class="otp-selected-inline" hidden></span>
+            </div>
             <div id="otp-network-options" class="otp-network-grid">
               <button type="button" class="otp-net-chip is-active" data-network="">Ngẫu nhiên</button>
               <button type="button" class="otp-net-chip" data-network="Viettel">Viettel</button>
@@ -589,14 +592,13 @@
               <button type="button" class="otp-net-chip" data-network="Vinaphone">Vinaphone</button>
             </div>
           </div>
-          <div id="otp-selected-summary" class="otp-selected-box" hidden></div>
-          <div class="form-group otp-note-group">
-            <input id="otp-new-note" type="text" maxlength="200" class="form-input otp-new-note-input" placeholder="Ghi chú gợi nhớ (không bắt buộc, VD: Acc Shopee 01)" autocomplete="off" />
+          <div class="otp-checkout-row">
+            <input id="otp-new-note" type="text" maxlength="200" class="form-input otp-new-note-input" placeholder="Ghi chú SĐT (tùy chọn)..." autocomplete="off" />
+            <button type="button" id="otp-rent-btn" class="btn btn-primary otp-rent-btn" disabled>
+              <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
+              <span>Thuê ngay</span>
+            </button>
           </div>
-          <button type="button" id="otp-rent-btn" class="btn btn-primary btn-block otp-rent-btn" disabled>
-            <svg class="icon" aria-hidden="true"><use href="#icon-bolt" /></svg>
-            <span>Thuê số ngay (Trừ ví)</span>
-          </button>
 
           <div class="otp-rerent-card">
             <div class="otp-history-card-head">
@@ -1570,6 +1572,6 @@
   <script type="module" src="./js/ui/uiAdminStats.js"></script>
   <script type="module" src="./js/ui/uiAdminRender.js"></script>
   <script type="module" src="./js/ui/uiAdmin.js"></script>
-  <script type="module" src="./js/app.js?v=20261207i"></script>
+  <script type="module" src="./js/app.js?v=20261207j"></script>
 </body>
 </html>

@@ -173,12 +173,12 @@ function renderChildServiceHtml(p, group, selected, popMap, rankById, nowMs) {
     /call\s*only/i.test(String(p.name || '')) ? '<span class="otp-pos-badge is-call">Call Only</span>' : '',
     rankIdx < 8 && rentCount >= 5 ? `<span class="otp-pop-badge is-count">Đã thuê ${rentCount} lượt</span>` : '',
   ].join('');
-  return `<button type="button" class="otp-service-item ${isSel ? 'is-selected' : ''} ${oos ? 'is-out-of-stock' : ''}" data-otp-product-id="${escapeHtml(p.id)}" role="option" aria-selected="${isSel}"><span class="otp-service-meta"><span class="otp-service-title-row"><span class="otp-service-name">${escapeHtml(p.name)}</span>${badges}</span><span class="otp-service-sub">${escapeHtml(srv)} • ID ${escapeHtml(String(p.providerConfig?.serviceId ?? '—'))}</span></span><strong class="otp-service-price">${formatVnd(price)}</strong></button>`;
+  return `<button type="button" class="otp-service-item ${isSel ? 'is-selected' : ''} ${oos ? 'is-out-of-stock' : ''}" data-otp-product-id="${escapeHtml(p.id)}" role="option" aria-selected="${isSel}"><span class="otp-service-main"><span class="otp-service-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>${badges}</span><span class="otp-service-sub">${escapeHtml(srv)} • ID ${escapeHtml(String(p.providerConfig?.serviceId ?? '—'))}</span><strong class="otp-service-price">${formatVnd(price)}</strong></button>`;
 }
 
 export function renderOtpServiceList(state, otpProducts, { autoSelectFirst = false, autoExpandSearch = false } = {}) {
   const listEl = document.getElementById('otp-service-list');
-  const sumEl = document.getElementById('otp-selected-summary');
+  const inlineEl = document.getElementById('otp-selected-inline');
   const rentBtn = document.getElementById('otp-rent-btn');
   const rerentBtn = document.getElementById('otp-rerent-btn');
   if (!listEl) return;
@@ -218,24 +218,28 @@ export function renderOtpServiceList(state, otpProducts, { autoSelectFirst = fal
         const isOpen = g.groupName === state.expandedOtpGroup;
         const priceRange = g.minPrice === g.maxPrice ? formatVnd(g.minPrice) : `${formatVnd(g.minPrice)} – ${formatVnd(g.maxPrice)}`;
         const childrenHtml = isOpen ? `<div class="otp-group-children" role="listbox">${g.items.map((p) => renderChildServiceHtml(p, g, selected, popMap, rankById, nowMs)).join('')}</div>` : '';
-        return `<div class="otp-group-wrap ${isOpen ? 'is-open' : ''}"><button type="button" class="otp-group-card ${isOpen ? 'is-open' : ''} ${g.activeCount === 0 ? 'is-out-of-stock' : ''}" data-otp-group="${escapeHtml(g.groupName)}" aria-expanded="${isOpen}"><span class="otp-group-left"><span class="otp-group-title-row"><strong class="otp-group-name">${escapeHtml(g.groupName)}</strong>${g.isPopular ? '<span class="otp-pop-badge">🔥 Phổ biến</span>' : ''}</span><span class="otp-group-sub"><span>${g.items.length} gói</span>${g.activeCount === 0 ? '<span class="otp-pos-badge is-oos">Hết số</span>' : ''}</span></span><span class="otp-group-right"><strong class="otp-group-price">${escapeHtml(priceRange)}</strong><span class="otp-group-arrow" aria-hidden="true">▾</span></span></button>${childrenHtml}</div>`;
+        return `<div class="otp-group-wrap ${isOpen ? 'is-open' : ''}"><button type="button" class="otp-group-card ${isOpen ? 'is-open' : ''} ${g.activeCount === 0 ? 'is-out-of-stock' : ''}" data-otp-group="${escapeHtml(g.groupName)}" aria-expanded="${isOpen}"><span class="otp-group-left"><strong class="otp-group-name">${escapeHtml(g.groupName)}</strong>${g.isPopular ? '<span class="otp-pop-badge">🔥 Phổ biến</span>' : ''}</span><span class="otp-group-right"><span class="otp-group-count">${g.items.length} gói</span>${g.activeCount === 0 ? '<span class="otp-pos-badge is-oos">Hết số</span>' : ''}<strong class="otp-group-price">• ${escapeHtml(priceRange)}</strong><span class="otp-group-arrow" aria-hidden="true">▾</span></span></button>${childrenHtml}</div>`;
       }).join('')}${limitNoteHtml}`;
 
-  if (sumEl && rentBtn) {
+  if (rentBtn) {
     const rentSpan = rentBtn.querySelector('span');
     const selOos = Boolean(selected && isOtpOutOfStock(selected, nowMs));
     if (!selected) {
-      sumEl.hidden = true;
+      if (inlineEl) { inlineEl.hidden = true; inlineEl.textContent = ''; }
       rentBtn.disabled = true;
-      if (rentSpan) rentSpan.textContent = openGroup && openGroup.activeCount === 0 ? 'Tạm hết số' : 'Thuê số ngay (Trừ ví)';
+      rentBtn.title = openGroup && openGroup.activeCount === 0 ? 'Tất cả gói của ứng dụng này đang tạm hết số' : 'Chọn ứng dụng và gói dịch vụ để thuê số';
+      if (rentSpan) rentSpan.textContent = openGroup && openGroup.activeCount === 0 ? 'Tạm hết số' : 'Thuê ngay';
       if (rerentBtn) rerentBtn.disabled = true;
     } else {
       const price = getCheapestVariant(selected).price || selected.price;
       const hasAltInStock = selOos && openGroup.items.some((p) => p.id !== selected.id && !isOtpOutOfStock(p, nowMs));
-      sumEl.hidden = false;
-      sumEl.innerHTML = `<span>Đã chọn: <strong>${escapeHtml(selected.name)}</strong> (${escapeHtml(state.selectedOtpNetwork || 'Ngẫu nhiên')})${selOos ? ' • <strong style="color:#b91c1c;">Tạm hết số</strong>' : ''}</span><strong>${formatVnd(price)}</strong>`;
+      if (inlineEl) {
+        inlineEl.hidden = false;
+        inlineEl.innerHTML = `<strong>${escapeHtml(selected.name)}</strong>${selOos ? ' • <span style="color:#b91c1c;">Hết số</span>' : ''}`;
+      }
       rentBtn.disabled = selOos || price < 1000;
-      if (rentSpan) rentSpan.textContent = selOos ? (hasAltInStock ? 'Tạm hết số (Chọn server khác)' : 'Tạm hết số') : 'Thuê số ngay (Trừ ví)';
+      rentBtn.title = selOos ? 'Gói này tạm hết số' : `Thuê ${selected.name} (${state.selectedOtpNetwork || 'Ngẫu nhiên'}) — ${formatVnd(price)}`;
+      if (rentSpan) rentSpan.textContent = selOos ? (hasAltInStock ? 'Tạm hết số (Chọn server khác)' : 'Tạm hết số') : `Thuê ngay • ${formatVnd(price)}`;
       if (rerentBtn) rerentBtn.disabled = selOos || price < 1000;
     }
   }
