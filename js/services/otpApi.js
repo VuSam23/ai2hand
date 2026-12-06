@@ -124,6 +124,19 @@ export function applyOtpResultToOrder(order, res) {
   return changed;
 }
 
+const INVALID_OTP_CODES = new Set([
+  'CANCEL_NOT_SUPPORTED', 'NO_SMS', 'WAITING', 'PENDING', 'EXPIRED', 'TIMEOUT',
+  'CANCELLED', 'CANCELED', 'ERROR', 'FAILED', 'SUCCESS', 'NULL', 'UNDEFINED',
+]);
+
+export function sanitizeOtpCode(raw) {
+  const val = String(raw ?? '').trim();
+  if (!val) return '';
+  const upper = val.toUpperCase();
+  if (INVALID_OTP_CODES.has(upper) || upper.includes('NOT_SUPPORTED') || upper.includes('ERROR')) return '';
+  return val;
+}
+
 export function parseOtpOrderState(order) {
   const rawData = (order?.rawProviderResponse?.data && typeof order.rawProviderResponse.data === 'object')
     ? order.rawProviderResponse.data
@@ -141,8 +154,9 @@ export function parseOtpOrderState(order) {
     || phone || /SĐT:/i.test(credJoined)
   );
   if (!isOtpOrd) return { isOtp: false };
-  const otp = String(rawData.otp || rawData.code || otpMatch?.[1] || '').trim();
-  const smsContent = String(rawData.smsContent || rawData.sms || rawData.message || rawData.content || smsMatch?.[1] || '').trim();
+  const otp = sanitizeOtpCode(rawData.otp) || sanitizeOtpCode(rawData.code) || sanitizeOtpCode(otpMatch?.[1]);
+  const rawSms = String(rawData.smsContent || rawData.sms || rawData.message || rawData.content || smsMatch?.[1] || '').trim();
+  const smsContent = INVALID_OTP_CODES.has(rawSms.toUpperCase()) ? '' : rawSms;
   const createdMs = Date.parse(order.createdAt || '');
   const expireMs = parseOtpExpirationMs(rawData.expiration, order.createdAt) || ((Number.isFinite(createdMs) ? createdMs : Date.now()) + 15 * 60 * 1000);
 

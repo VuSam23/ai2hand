@@ -2,6 +2,18 @@ import type { ProviderAdapter } from "../_shared/providers/types.ts";
 import { getProviderAdapter } from "../_shared/providers/registry.ts";
 import { formatVnd, refundWalletSafe } from "../_shared/wallet.ts";
 
+const INVALID_OTP_CODES = new Set([
+  "CANCEL_NOT_SUPPORTED", "NO_SMS", "WAITING", "PENDING", "EXPIRED", "TIMEOUT",
+  "CANCELLED", "CANCELED", "ERROR", "FAILED", "SUCCESS", "NULL", "UNDEFINED",
+]);
+
+export function sanitizeOtpCode(raw: unknown): string {
+  const val = String(raw ?? "").trim();
+  if (!val) return "";
+  const upper = val.toUpperCase();
+  return INVALID_OTP_CODES.has(upper) || upper.includes("NOT_SUPPORTED") || upper.includes("ERROR") ? "" : val;
+}
+
 export function extractPhone(order: Record<string, unknown>, fallback = ""): string {
   const raw = order.raw_provider_response as Record<string, unknown> | null;
   const rawData = (raw?.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown> | undefined;
@@ -13,10 +25,11 @@ export function extractPhone(order: Record<string, unknown>, fallback = ""): str
 
 export function hasOrderOtp(order: Record<string, unknown>): boolean {
   const cred = String(order.delivered_credential || "");
-  if (/Mã OTP:/i.test(cred)) return true;
+  const credMatch = cred.match(/Mã OTP:\s*([^\s|]+)/i);
+  if (credMatch && sanitizeOtpCode(credMatch[1])) return true;
   const raw = order.raw_provider_response as Record<string, unknown> | null;
   const rawData = (raw?.data && typeof raw.data === "object" ? raw.data : raw) as Record<string, unknown> | undefined;
-  return Boolean(rawData?.otp || rawData?.code);
+  return Boolean(sanitizeOtpCode(rawData?.otp) || sanitizeOtpCode(rawData?.code));
 }
 
 export async function resolveOrderAdapter(supabaseUrl: string, svcHeaders: Record<string, string>, order: Record<string, unknown>): Promise<ProviderAdapter> {
@@ -98,9 +111,10 @@ export async function sweepExpiredOtpOrders(supabaseUrl: string, svcHeaders: Rec
     const providerOrderId = String(ord.provider_order_id || "").trim();
     const adapter = await resolveOrderAdapter(supabaseUrl, svcHeaders, ord);
     const checkRes = providerOrderId && adapter.checkOrderStatus ? await adapter.checkOrderStatus(providerOrderId).catch(() => null) : null;
-    if (checkRes?.status === "success" && (checkRes.otp || checkRes.smsContent)) {
+    const cleanOtp = sanitizeOtpCode(checkRes?.otp);
+    if (checkRes?.status === "success" && (cleanOtp || checkRes.smsContent)) {
       const phone = checkRes.phone || extractPhone(ord);
-      const deliveredCred = `SĐT: ${phone} | Mã OTP: ${checkRes.otp || ""} | Nội dung: ${checkRes.smsContent || ""}`;
+      const deliveredCred = `SĐT: ${phone} | Mã OTP: ${cleanOtp} | Nội dung: ${checkRes.smsContent || ""}`;
       await fetch(`${supabaseUrl}/rest/v1/orders?order_code=eq.${encodeURIComponent(orderCode)}`, {
         method: "PATCH", headers: svcHeaders, body: JSON.stringify({ delivered_credential: deliveredCred, raw_provider_response: checkRes.rawResponse }),
       });

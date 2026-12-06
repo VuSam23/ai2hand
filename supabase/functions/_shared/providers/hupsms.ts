@@ -50,6 +50,18 @@ function parseStockCountField(s: Record<string, unknown>): number | null {
   return Number.isFinite(num) ? Math.max(0, Math.round(num)) : null;
 }
 
+const INVALID_OTP_CODES = new Set([
+  "CANCEL_NOT_SUPPORTED", "NO_SMS", "WAITING", "PENDING", "EXPIRED", "TIMEOUT",
+  "CANCELLED", "CANCELED", "ERROR", "FAILED", "SUCCESS", "NULL", "UNDEFINED",
+]);
+
+function sanitizeOtpCode(raw: unknown): string {
+  const val = String(raw ?? "").trim();
+  if (!val) return "";
+  const upper = val.toUpperCase();
+  return INVALID_OTP_CODES.has(upper) || upper.includes("NOT_SUPPORTED") || upper.includes("ERROR") ? "" : val;
+}
+
 function isOutOfStockText(msg: unknown): boolean {
   return /(hết\s*số|hết\s*sim|không\s*có\s*số|no\s*number|out\s*of\s*stock|no\s*available|available\s*[:=]?\s*0)/i.test(String(msg ?? ""));
 }
@@ -227,19 +239,20 @@ export const hupsmsAdapter: ProviderAdapter = {
       }
       const data = res.json.data as Record<string, unknown>;
       const rawStatus = String(data.status || "pending").toLowerCase();
-      const status = rawStatus === "success" ? "success"
+      const otpVal = sanitizeOtpCode(data.otp) || sanitizeOtpCode(data.code);
+      const rawSms = String(data.smsContent ?? data.sms ?? data.message ?? data.content ?? "").trim();
+      const smsVal = INVALID_OTP_CODES.has(rawSms.toUpperCase()) ? "" : rawSms;
+      const status = rawStatus === "success" ? (otpVal || smsVal ? "success" : "pending")
         : rawStatus === "cancelled" || rawStatus === "canceled" || rawStatus === "refunded" ? "cancelled"
         : rawStatus === "expired" || rawStatus === "timeout" ? "expired"
         : "pending";
-      const otpVal = data.otp ?? data.code ?? null;
-      const smsVal = data.smsContent ?? data.sms ?? data.message ?? data.content ?? null;
       const phoneVal = data.phone ?? data.phone_number ?? data.number ?? data.sdt;
       return {
         ok: true,
         status,
         phone: phoneVal ? String(phoneVal) : undefined,
-        otp: otpVal ? String(otpVal) : null,
-        smsContent: smsVal ? String(smsVal) : null,
+        otp: otpVal || null,
+        smsContent: smsVal || null,
         expiration: (data.expiration as number | string | null) ?? null,
         rawResponse: res.json,
       };

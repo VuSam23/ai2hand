@@ -379,6 +379,18 @@ test('5. Bien the ton kho, Cap thu cong, Promo va Cheapest Variant', () => {
   assert.equal(versionWatcher.extractAssetVersion('<link rel="stylesheet" href="./css/style.css?v=20261207p" />'), '20261207p');
   assert.equal(versionWatcher.extractAssetVersion('<script type="module" src="./js/app.js?v=20261207q"></script>'), '20261207q');
 
+  assert.equal(otpApi.sanitizeOtpCode('CANCEL_NOT_SUPPORTED'), '');
+  assert.equal(otpApi.sanitizeOtpCode('no_sms'), '');
+  assert.equal(otpApi.sanitizeOtpCode('482910'), '482910');
+  const falseOtpOrder = mappers.normalizeOrder({
+    order_code: 'OTPFAKE01', status: 'paid', duration: 'OTP', provider_order_id: 'HUP999',
+    delivered_credential: 'SĐT: 0912345678 | Mã OTP: CANCEL_NOT_SUPPORTED',
+    raw_provider_response: { data: { phone: '0912345678', code: 'CANCEL_NOT_SUPPORTED' } },
+  });
+  const falseParsed = otpApi.parseOtpOrderState(falseOtpOrder);
+  assert.equal(falseParsed.otp, '');
+  assert.equal(falseParsed.isPending, true);
+
   const topupOrder = mappers.normalizeOrder({
     order_code: 'ACCTOPUP1',
     product_id: null,

@@ -1,15 +1,18 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { buildCorsHeaders, jsonCorsResponse } from "../_shared/cors.ts";
 import { formatVnd, refundWalletSafe, safeErrorMessage, verifySupabaseUser } from "../_shared/wallet.ts";
-import { extractPhone, hasOrderOtp, processOtpAutoRefund, resolveOrderAdapter, sweepExpiredOtpOrders } from "./refund.ts";
+import { extractPhone, hasOrderOtp, processOtpAutoRefund, resolveOrderAdapter, sanitizeOtpCode, sweepExpiredOtpOrders } from "./refund.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const OTP_TIMEOUT_MS = 15 * 60 * 1000;
 
 function mapCancelError(code?: string, fallback?: string): string {
-  if (code === "OTP_ALREADY_RECEIVED") return "Số này đã nhận được mã OTP nên không thể hủy.";
-  if (code === "CANCEL_NOT_SUPPORTED") return "Server hiện tại không hỗ trợ hủy số.";
+  const raw = `${String(code || "")} ${String(fallback || "")}`;
+  if (code === "OTP_ALREADY_RECEIVED" || /OTP_ALREADY_RECEIVED/i.test(raw)) return "Số này đã nhận được mã OTP nên không thể hủy.";
+  if (code === "CANCEL_NOT_SUPPORTED" || /CANCEL_NOT_SUPPORTED|NOT_SUPPORTED/i.test(raw)) {
+    return "Server này không hỗ trợ hủy sớm — hệ thống sẽ tiếp tục chờ mã và tự động hoàn tiền sau 15 phút nếu không có SMS.";
+  }
   return fallback || "Không thể hủy số lúc này.";
 }
 
@@ -89,12 +92,13 @@ serve(async (req) => {
         : null;
 
       const phone = checkRes?.phone || extractPhone(order);
-      if (checkRes?.ok && checkRes.status === "success" && (checkRes.otp || checkRes.smsContent)) {
-        const deliveredCred = `SĐT: ${phone} | Mã OTP: ${checkRes.otp || ""} | Nội dung: ${checkRes.smsContent || ""}`;
+      const cleanOtp = sanitizeOtpCode(checkRes?.otp);
+      if (checkRes?.ok && checkRes.status === "success" && (cleanOtp || checkRes.smsContent)) {
+        const deliveredCred = `SĐT: ${phone} | Mã OTP: ${cleanOtp} | Nội dung: ${checkRes.smsContent || ""}`;
         await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}`, {
           method: "PATCH", headers: svcHeaders, body: JSON.stringify({ delivered_credential: deliveredCred, raw_provider_response: checkRes.rawResponse }),
         });
-        return jsonRes({ ok: true, status: "success", phone, otp: checkRes.otp, smsContent: checkRes.smsContent, expiration: checkRes.expiration, delivered_credential: deliveredCred, raw_provider_response: checkRes.rawResponse });
+        return jsonRes({ ok: true, status: "success", phone, otp: cleanOtp || null, smsContent: checkRes.smsContent, expiration: checkRes.expiration, delivered_credential: deliveredCred, raw_provider_response: checkRes.rawResponse });
       }
 
       const partnerExpired = checkRes?.status === "expired" || checkRes?.status === "cancelled";
@@ -134,7 +138,8 @@ serve(async (req) => {
       await fetch(`${SUPABASE_URL}/rest/v1/orders?order_code=eq.${encCode}&user_id=eq.${encUser}&status=eq.processing`, {
         method: "PATCH", headers: svcHeaders, body: JSON.stringify({ status: "paid" }),
       });
-      return jsonRes({ ok: false, error: mapCancelError(cancelRes.code, cancelRes.error) }, 400);
+      const cancelNotSupported = cancelRes.code === "CANCEL_NOT_SUPPORTED" || /CANCEL_NOT_SUPPORTED|NOT_SUPPORTED/i.test(String(cancelRes.error || ""));
+      return jsonRes({ ok: false, cancelNotSupported, error: mapCancelError(cancelRes.code, cancelRes.error) }, 400);
     }
 
     const refundAmount = Math.max(0, Math.round(Number(order.amount) || 0));
